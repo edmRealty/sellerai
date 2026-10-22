@@ -7,9 +7,6 @@ export default function ProfilePage() {
     const router = useRouter();
     const [data, setData] = useState<any>(null);
     const [isSaving, setIsSaving] = useState(false);
-    const [adminEmail, setAdminEmail] = useState('');
-    const [adminToken, setAdminToken] = useState('');
-    const [adminBusy, setAdminBusy] = useState(false);
 
     // Form State
     const [firstName, setFirstName] = useState('');
@@ -36,23 +33,18 @@ export default function ProfilePage() {
         e.preventDefault();
         setIsSaving(true);
 
-        // Mock API delay
-        setTimeout(() => {
-            // Update local storage
-            const updatedData = {
-                ...data,
-                seller: {
-                    ...data.seller,
-                    name: `${firstName} ${lastName}`,
-                    email: email,
-                    phone: phone
-                }
-            };
-            localStorage.setItem('propertyData', JSON.stringify(updatedData));
-            setData(updatedData);
-            setIsSaving(false);
-            alert("Profile updated successfully!");
-        }, 1000);
+        const updatedData = {
+            ...data,
+            seller: {
+                ...data.seller,
+                name: `${firstName} ${lastName}`,
+                email: email,
+                phone: phone
+            }
+        };
+        localStorage.setItem('propertyData', JSON.stringify(updatedData));
+        setData(updatedData);
+        setIsSaving(false);
     };
 
     return (
@@ -166,80 +158,9 @@ export default function ProfilePage() {
                                 <h2 className="text-xl font-bold text-slate-900">Security</h2>
                                 <p className="text-sm text-slate-500">Manage your password and account security.</p>
                             </div>
-                            <div className="p-6 space-y-4">
-                                <button className="text-blue-600 font-medium hover:underline">Change Password</button>
-                                <div className="border-t border-slate-100 pt-4 mt-2">
-                                    <button className="text-red-500 font-medium hover:underline text-sm">Delete Account</button>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Admin Tools */}
-                        <div className="bg-white rounded-xl shadow-sm border border-red-200 overflow-hidden">
-                            <div className="p-6 border-b border-red-100">
-                                <h2 className="text-xl font-bold text-red-700">Admin Tools</h2>
-                                <p className="text-sm text-slate-500">Danger zone. Use for testing only.</p>
-                            </div>
-                            <div className="p-6 space-y-4">
-                                <div>
-                                    <label className="block text-sm font-medium text-slate-700 mb-1">User Email to Delete</label>
-                                    <input
-                                        type="email"
-                                        value={adminEmail}
-                                        onChange={(e) => setAdminEmail(e.target.value)}
-                                        className="w-full p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 outline-none"
-                                        placeholder="user@example.com"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-sm font-medium text-slate-700 mb-1">Admin Token</label>
-                                    <input
-                                        type="password"
-                                        value={adminToken}
-                                        onChange={(e) => setAdminToken(e.target.value)}
-                                        className="w-full p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 outline-none"
-                                        placeholder="ADMIN_ACTION_TOKEN"
-                                    />
-                                </div>
-                                <button
-                                    disabled={adminBusy}
-                                    onClick={async () => {
-                                        if (!adminEmail || !adminEmail.includes('@')) {
-                                            alert("Enter a valid email.");
-                                            return;
-                                        }
-                                        if (!adminToken) {
-                                            alert("Enter the admin token.");
-                                            return;
-                                        }
-                                        if (!confirm(`Delete user ${adminEmail}? This cannot be undone.`)) return;
-                                        setAdminBusy(true);
-                                        try {
-                                            const res = await fetch('/api/admin/delete-user', {
-                                                method: 'POST',
-                                                headers: {
-                                                    'Content-Type': 'application/json',
-                                                    'Authorization': `Bearer ${adminToken}`
-                                                },
-                                                body: JSON.stringify({ email: adminEmail })
-                                            });
-                                            const payload = await res.json();
-                                            if (res.ok && payload?.success) {
-                                                alert(`Deleted: ${payload.email}`);
-                                                setAdminEmail('');
-                                            } else {
-                                                alert(payload?.error || "Delete failed.");
-                                            }
-                                        } catch (err: any) {
-                                            alert(err?.message || "Delete failed.");
-                                        } finally {
-                                            setAdminBusy(false);
-                                        }
-                                    }}
-                                    className="bg-red-600 text-white font-bold py-2 px-6 rounded-lg hover:bg-red-700 transition-colors disabled:opacity-50"
-                                >
-                                    {adminBusy ? "Deleting..." : "Delete User"}
-                                </button>
+                            <div className="p-6 space-y-2 text-sm text-slate-500">
+                                <p>Sign-in uses a one-time email code — there is no password to manage.</p>
+                                <p>To close your account, contact the office at 215-885-7600.</p>
                             </div>
                         </div>
 

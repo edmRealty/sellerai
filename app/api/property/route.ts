@@ -12,7 +12,7 @@ import { enrichPropertyFromTrustedSources, type TrustedPropertyDetails } from "@
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const geminiApiKey = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY || "";
+const geminiApiKey = process.env.GEMINI_API_KEY || "";
 const geminiModel = process.env.GEMINI_MODEL || "gemini-1.5-flash";
 const openaiApiKey = process.env.OPENAI_API_KEY || "";
 const manusApiKey = process.env.MANUS_API_KEY || "";
@@ -444,6 +444,7 @@ async function fetchManusPropertyDetails(prompt: string, clientId?: string) {
     }
     const response = await fetch(manusApiUrl, {
       method: "POST",
+      signal: AbortSignal.timeout(12_000),
       headers: {
         Authorization: `Bearer ${manusApiKey}`,
         "Content-Type": "application/json"
@@ -481,11 +482,21 @@ async function fetchManusPropertyDetails(prompt: string, clientId?: string) {
   }
 }
 
-async function fetchGrokPropertyDetails(prompt: string) {
+async function fetchGrokPropertyDetails(prompt: string, clientId?: string) {
   if (!grokApiKey || !grokModel) return null;
   try {
+    if (clientId) {
+      guardRateLimit({
+        bucket: "grok",
+        id: clientId,
+        maxCalls: Number(process.env.AI_GROK_MAX_CALLS) || 6,
+        windowMs: RATE_WINDOW_MS,
+        blockMs: RATE_BLOCK_MS
+      });
+    }
     const response = await fetch(grokApiUrl, {
       method: "POST",
+      signal: AbortSignal.timeout(12_000),
       headers: {
         Authorization: `Bearer ${grokApiKey}`,
         "Content-Type": "application/json"
@@ -558,7 +569,7 @@ ${FEATURE_OPTIONS.map((f) => `"${f}"`).join(", ")}
   const manusDetails = await fetchManusPropertyDetails(prompt, clientId);
   if (manusDetails) return manusDetails;
 
-  const grokDetails = await fetchGrokPropertyDetails(prompt);
+  const grokDetails = await fetchGrokPropertyDetails(prompt, clientId);
   if (grokDetails) return grokDetails;
 
   if (geminiApiKey) {

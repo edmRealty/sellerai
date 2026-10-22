@@ -22,13 +22,13 @@ export function HelpAssistant() {
         3: { title: "Pricing Strategy", content: <p>You can choose between our AI-recommended price or set your own. Pricing correctly is key to a fast sale.</p> },
         4: {
             title: "How much do I save?",
-            content: "We charge a low 2% listing fee compared to the standard 3%, saving you thousands while providing full service."
+            content: "Our total broker fee is 5% at settlement for this full-service listing path — with no upfront cost. Commissions are not set by law and are negotiable."
         },
         5: { title: "Add-On Services", content: <p>Enhance your listing with professional photography or signs. <strong>Note: None of these are mandatory, only highly recommended.</strong></p> },
         6: { title: "Review & Submit", content: <p>Double-check everything. You can always go back to previous steps to make changes before signing.</p> },
         7: { title: "Email Verification", content: <p>We sent a secure link to your email. Click it to activate your dashboard.</p> },
         8: { title: "e-Signature", content: <p>Sign the listing agreement digitally. It's fast, legal, and secure.</p> },
-        9: { title: "Photography", content: <p>Professional photos increase views by 400%. <strong>Highly Recommended.</strong></p> },
+        9: { title: "Photography", content: <p>Listings with professional photos typically attract significantly more views and showings. <strong>Highly Recommended.</strong></p> },
         10: {
             title: "Lockbox & Access",
             content: (
@@ -152,7 +152,7 @@ export function HelpAssistant() {
                             <div style="font-family: inherit; background: #ffffff; border-radius: 12px; overflow: hidden; border: 1px solid #e1e1e1; margin: 0 auto;">
                                 <div style="background: #2c3e50; color: white; padding: 30px 20px; text-align: center;">
                                     <h2 style="margin: 0; font-weight: 700; font-size: 1.5em;">Get in Touch</h2>
-                                    <p style="margin-top: 10px; opacity: 0.9; font-size: 0.9em;">We reply within 1 hour during business days.</p>
+                                    <p style="margin-top: 10px; opacity: 0.9; font-size: 0.9em;">We reply as fast as we can during business hours.</p>
                                 </div>
                                 <div style="display: grid; gap: 15px; padding: 20px;">
                                     <div style="background: #f8f9fa; padding: 15px; border-radius: 8px; text-align: center; border: 1px solid #eee;">
@@ -239,21 +239,21 @@ export function HelpAssistant() {
                             <div style="font-family: inherit; background: #ffffff; border-radius: 12px; overflow: hidden; border: 1px solid #e1e1e1; margin: 0 auto;">
                                 <div style="background: #2c3e50; color: white; padding: 30px 20px; text-align: center;">
                                     <h2 style="margin: 0; font-weight: 700; font-size: 1.5em;">Your Data Fortress</h2>
-                                    <p style="margin-top: 10px; opacity: 0.9; font-size: 0.9em;">We treat your info with the same security standards as online banks.</p>
+                                    <p style="margin-top: 10px; opacity: 0.9; font-size: 0.9em;">Your information is protected in transit and at rest.</p>
                                 </div>
                                 <div style="padding: 20px;">
                                     <div style="display: flex; gap: 15px; margin-bottom: 20px;">
                                         <div style="font-size: 1.8em; color: #27ae60;">🔐</div>
                                         <div>
-                                            <h3 style="margin: 0 0 5px; color: #2c3e50; font-size: 1em;">End-to-End Encryption</h3>
-                                            <p style="margin: 0; color: #666; font-size: 0.85em; line-height: 1.5;">AES-256 bit encryption (Top Secret standard) for data at rest and in transit.</p>
+                                            <h3 style="margin: 0 0 5px; color: #2c3e50; font-size: 1em;">Encrypted Connections</h3>
+                                            <p style="margin: 0; color: #666; font-size: 0.85em; line-height: 1.5;">All traffic uses HTTPS/TLS encryption, and stored data is encrypted at rest by our cloud providers.</p>
                                         </div>
                                     </div>
                                     <div style="display: flex; gap: 15px;">
                                         <div style="font-size: 1.8em; color: #2980b9;">☁️</div>
                                         <div>
-                                            <h3 style="margin: 0 0 5px; color: #2c3e50; font-size: 1em;">AWS GovCloud Standards</h3>
-                                            <p style="margin: 0; color: #666; font-size: 0.85em; line-height: 1.5;">Hosted on Amazon Web Services (AWS) with redundant, secure architecture.</p>
+                                            <h3 style="margin: 0 0 5px; color: #2c3e50; font-size: 1em;">Cloud Hosting</h3>
+                                            <p style="margin: 0; color: #666; font-size: 0.85em; line-height: 1.5;">Hosted on Amazon Web Services (AWS) with managed, access-controlled infrastructure.</p>
                                         </div>
                                     </div>
                                 </div>
@@ -265,7 +265,7 @@ export function HelpAssistant() {
                                     </div>
                                     <div style="background: #fff; padding: 15px; border-radius: 8px; border: 1px solid #ddd;">
                                         <h4 style="color: #c0392b; margin: 0 0 5px; font-size: 0.9em;">🔒 Protected Financial Data</h4>
-                                        <p style="font-size: 0.85em; color: #666; margin: 0;">Mortgage Balance, SSN, Net Sheet (NEVER Public)</p>
+                                        <p style="font-size: 0.85em; color: #666; margin: 0;">Financial details you share with your agent (NEVER public)</p>
                                     </div>
                                 </div>
                                 <div style="padding: 20px; text-align: center;">

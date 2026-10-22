@@ -1,11 +1,20 @@
 import { NextResponse } from "next/server";
 import nodemailer from "nodemailer";
-import { signConsumerNoticeToken } from "@/lib/esign";
+import { getAuthContext } from "@/lib/auth";
+import { escapeHtml } from "@/lib/html";
+import { isEsignConfigured, signConsumerNoticeToken } from "@/lib/esign";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getClientId, guardRateLimit, RateLimitError, rateLimitResponse } from "@/lib/api-safety";
 
 export const runtime = "nodejs";
 
+/**
+ * POST /api/consumer-notice/start
+ * Issues a short-lived signing token for the authenticated seller's own
+ * Consumer Notice. Hardened 2026-10-22: requires a session, binds the token
+ * to the session email, verifies listing ownership, and escapes all email
+ * interpolations. Unauthenticated access (the old open relay) is gone.
+ */
 export async function POST(req: Request) {
   try {
     guardRateLimit({ bucket: "consumer-notice-start", id: getClientId(req), maxCalls: 5, windowMs: 60_000, blockMs: 60_000 });
@@ -17,18 +26,50 @@ export async function POST(req: Request) {
     throw error;
   }
 
+  if (!isEsignConfigured()) {
+    return NextResponse.json(
+      { success: false, error: "On-screen signing is not available right now. Your agent will send the Consumer Notice by email." },
+      { status: 503 }
+    );
+  }
+
+  const ctx = await getAuthContext();
+  if (!ctx.configured) {
+    return NextResponse.json({ success: false, error: "Signing requires the server to be configured." }, { status: 503 });
+  }
+  if (!ctx.auth) {
+    return NextResponse.json({ success: false, error: "Please verify your email before signing." }, { status: 401 });
+  }
+
   try {
     const body = await req.json();
-    const signerEmail = String(body?.signerEmail || "").trim();
-    const signerName = String(body?.signerName || "Seller").trim();
-    const address = String(body?.address || "").trim();
-    const listingId = typeof body?.listingId === "string" ? body.listingId.trim() : undefined;
+    const signerName = String(body?.signerName || "Seller").trim().slice(0, 120);
+    const address = String(body?.address || "").trim().slice(0, 300);
+    const requestedListingId = typeof body?.listingId === "string" ? body.listingId.trim() : "";
 
+    // The token is always issued for the session owner's email, never a
+    // caller-supplied address.
+    const signerEmail = String(ctx.auth.user.email || "").trim();
     if (!signerEmail || !address) {
       return NextResponse.json(
         { success: false, error: "Missing signer email or address." },
         { status: 400 }
       );
+    }
+
+    // A listing id, when provided, must belong to the caller (RLS-checked).
+    let listingId: string | undefined;
+    if (requestedListingId) {
+      const { data: listing } = await ctx.auth.supabase
+        .from("listings")
+        .select("id")
+        .eq("id", requestedListingId)
+        .eq("seller_id", ctx.auth.user.id)
+        .maybeSingle();
+      if (!listing) {
+        return NextResponse.json({ success: false, error: "Listing not found." }, { status: 404 });
+      }
+      listingId = listing.id;
     }
 
     const now = Date.now();
@@ -59,12 +100,14 @@ export async function POST(req: Request) {
       process.env.SMTP_USER ||
       "";
 
-    const subject = `Please Sign: Consumer Notice for ${address}`;
+    const safeName = escapeHtml(signerName);
+    const safeAddress = escapeHtml(address);
+    const subject = `Please Sign: Consumer Notice for ${address.replace(/[\r\n]/g, " ")}`;
     const html = `
       <div style="font-family: Arial, sans-serif; padding: 20px;">
         <h2>Consumer Notice</h2>
-        <p>Hi ${signerName},</p>
-        <p>Please review and sign the Consumer Notice for <strong>${address}</strong>.</p>
+        <p>Hi ${safeName},</p>
+        <p>Please review and sign the Consumer Notice for <strong>${safeAddress}</strong>.</p>
         <p>
           <a href="${signUrl}" style="background: #2563eb; color: #fff; padding: 12px 20px; text-decoration: none; border-radius: 6px; font-weight: 600;">
             Sign Consumer Notice
@@ -89,12 +132,12 @@ export async function POST(req: Request) {
         await transporter.sendMail({
           from: smtpUser,
           to: adminEmail,
-          subject: `Consumer Notice sent for ${address}`,
+          subject: `Consumer Notice sent for ${address.replace(/[\r\n]/g, " ")}`,
           html: `
             <div style="font-family: Arial, sans-serif; padding: 20px;">
               <h3>Consumer Notice Sent</h3>
-              <p><strong>Seller:</strong> ${signerName} (${signerEmail})</p>
-              <p><strong>Property:</strong> ${address}</p>
+              <p><strong>Seller:</strong> ${safeName} (${escapeHtml(signerEmail)})</p>
+              <p><strong>Property:</strong> ${safeAddress}</p>
             </div>
           `
         });
@@ -117,7 +160,7 @@ export async function POST(req: Request) {
   } catch (error: any) {
     console.error("Consumer Notice Start Error:", error);
     return NextResponse.json(
-      { success: false, error: error?.message || "Failed to send consumer notice." },
+      { success: false, error: "Failed to prepare the consumer notice." },
       { status: 500 }
     );
   }

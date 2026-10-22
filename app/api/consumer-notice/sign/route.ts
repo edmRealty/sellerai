@@ -4,6 +4,7 @@ import path from "path";
 import fs from "fs/promises";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { verifyConsumerNoticeToken } from "@/lib/esign";
+import { findAuthUserByEmail } from "@/lib/admin-users";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getClientId, guardRateLimit, RateLimitError, rateLimitResponse } from "@/lib/api-safety";
 
@@ -23,8 +24,8 @@ async function persistConsumerNoticeSignature(params: {
   email: string;
   fileName: string;
   pdfBytes: Uint8Array;
-}) {
-  if (!params.listingId) return;
+}): Promise<{ archived: boolean }> {
+  if (!params.listingId) return { archived: false };
 
   try {
     const { data: listing, error: listingError } = await supabaseAdmin
@@ -34,7 +35,7 @@ async function persistConsumerNoticeSignature(params: {
       .maybeSingle();
     if (listingError || !listing) {
       if (listingError) console.warn("Consumer Notice listing lookup failed:", listingError.message);
-      return;
+      return { archived: false };
     }
 
     const { data: latestDocument, error: documentLookupError } = await supabaseAdmin
@@ -65,8 +66,7 @@ async function persistConsumerNoticeSignature(params: {
 
     let signedBy: string | null = null;
     try {
-      const users = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-      signedBy = users.data.users.find((user) => user.email?.toLowerCase() === params.email.toLowerCase())?.id ?? null;
+      signedBy = (await findAuthUserByEmail(params.email))?.id ?? null;
     } catch (error: any) {
       console.warn("Consumer Notice signer lookup failed:", error?.message || "unknown error");
     }
@@ -84,7 +84,7 @@ async function persistConsumerNoticeSignature(params: {
     });
     if (documentError) {
       console.warn("Consumer Notice document insert failed:", documentError.message);
-      return;
+      return { archived: false };
     }
 
     const listingData = (listing.data ?? {}) as Record<string, any>;
@@ -115,8 +115,10 @@ async function persistConsumerNoticeSignature(params: {
       }
     });
     if (eventError) console.warn("Consumer Notice signature event insert failed:", eventError.message);
+    return { archived: Boolean(storagePath) };
   } catch (error: any) {
     console.warn("Consumer Notice signature persistence failed:", error?.message || "unknown error");
+    return { archived: false };
   }
 }
 
@@ -238,13 +240,16 @@ export async function POST(req: Request) {
 
     // A signed disclosure is the source of truth. Save it before attempting
     // notifications so a mail-provider outage cannot undo the signature.
-    await persistConsumerNoticeSignature({
+    const persistence = await persistConsumerNoticeSignature({
       listingId,
       name,
       email,
       fileName: signedFileName,
       pdfBytes: signedPdf
     });
+    if (listingId && !persistence.archived) {
+      console.warn("Consumer Notice signed but NOT archived for listing", listingId);
+    }
 
     let emailDelivered = true;
     let emailError = "";
@@ -274,6 +279,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       success: true, signed: true, emailDelivered, agentEmailSent: emailDelivered, sellerCopySent: false,
+      archived: persistence.archived,
       agentSignatureStatus: "awaiting_manual_signature",
       message: emailDelivered ? NOTICE_AGENT_SENT : NOTICE_AGENT_FAILED,
       signedPdfBase64: Buffer.from(signedPdf).toString("base64")

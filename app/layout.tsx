@@ -8,7 +8,7 @@ export const metadata = {
     default: "What Property You'd like to sell? | SellerAI",
     template: "%s | SellerAI"
   },
-  description: "List your property step by step with Beny Hen and Quinn & Wilson through an AI-assisted seller workflow.",
+  description: "List your property step by step with Benny Hen and Quinn & Wilson through an AI-assisted seller workflow.",
   alternates: { canonical: "/" },
   openGraph: {
     title: "What Property You'd like to sell? | SellerAI",

@@ -14,8 +14,8 @@ import {
 } from "@/lib/listing-sync";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 
-const APP_VERSION = "v41";
-const VALUATION_CACHE_VERSION = "v42-grok-features-consumer-notice";
+const APP_VERSION = "v42";
+const VALUATION_CACHE_VERSION = "v43-truthful";
 
 declare global {
   interface Window {
@@ -138,7 +138,7 @@ const hashString = (input: string) => {
   return (hash >>> 0).toString(16);
 };
 const VALUATION_COOLDOWN_MS = 45_000;
-const MIN_VALUATION_MS = 30_000;
+const MIN_VALUATION_MS = 4_000; // short, honest progress — no artificial 30s wait
 const LOCAL_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const PROPERTY_LOOKUP_CACHE_VERSION = "v5-philadelphia-opa";
 
@@ -198,12 +198,16 @@ type ListingData = {
     average?: number;
     rangeLow?: number;
     rangeHigh?: number;
+    basis?: string;
     report?: string;
     comps?: {
       address: string;
       price: number;
       sqft?: number;
       soldDate?: string;
+      listedDate?: string;
+      correlation?: number;
+      source?: string;
       beds?: number;
       baths?: number;
       daysOnMarket?: number;
@@ -398,7 +402,7 @@ const hydrateListingData = (loaded: Partial<ListingData> | null | undefined) => 
 };
 
 const INTRO_TEXT =
-  "Hi, I am Ben's online assistant, and I can take you step by step toward listing your property with Quinn & Wilson. Your listing agent is Beny Hen, Associate Broker, Pennsylvania license #AB069631.";
+  "Hi, I am Ben's online assistant, and I can take you step by step toward listing your property with Quinn & Wilson. Your listing agent is Benny Hen, Associate Broker, Pennsylvania license #AB069631.";
 
 const WORKFLOW_PROGRESS: Record<ChatStep, { label: string; percent: number }> = {
   intro: { label: "Welcome", percent: 5 },
@@ -1030,18 +1034,6 @@ export default function Home() {
     setValuationSkipped(false);
   };
 
-  const notifyAddressStarted = (address: string) => {
-    fetch("/api/send-email", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type: "admin_address_started",
-        address,
-        pageUrl: typeof window !== "undefined" ? window.location.href : ""
-      })
-    }).catch(() => null);
-  };
-
   const handleAddressLookup = async (overrideAddress?: string, overridePlaceTypes?: string[]) => {
     const addressToLookup = (overrideAddress ?? addressInput).trim();
     if (!addressToLookup || addressToLookup.length < 5) {
@@ -1090,7 +1082,6 @@ export default function Home() {
         return [entry, ...filtered].slice(0, 8);
       });
       setFeedback(null);
-      notifyAddressStarted(resolvedAddress);
       startChatFlow(resolvedAddress, updatedDetails);
       setLoading(false);
       return;
@@ -1137,7 +1128,6 @@ export default function Home() {
         body: JSON.stringify({ address: resolvedAddress })
       }).catch(() => null);
       setFeedback(null);
-      notifyAddressStarted(resolvedAddress);
       startChatFlow(resolvedAddress, updatedDetails);
     } catch {
       setFeedback("Could not fetch details. Please try again.");
@@ -1182,7 +1172,7 @@ export default function Home() {
       {
         id: uid(),
         role: "assistant",
-        content: "Hi, I am Ben's online assistant. I can take you step by step toward listing your property with Quinn & Wilson. Your listing agent is Beny Hen, Associate Broker, Pennsylvania license #AB069631."
+        content: "Hi, I am Ben's online assistant. I can take you step by step toward listing your property with Quinn & Wilson. Your listing agent is Benny Hen, Associate Broker, Pennsylvania license #AB069631."
       },
       {
         id: uid(),
@@ -1249,6 +1239,7 @@ export default function Home() {
           average: price ?? undefined,
           rangeLow: cachedPayload.rangeLow,
           rangeHigh: cachedPayload.rangeHigh,
+          basis: cachedPayload.basis,
           report: cachedPayload.report,
           comps: cachedPayload.comps || [],
           rentalComps: cachedPayload.rentalComps || [],
@@ -1272,15 +1263,7 @@ export default function Home() {
       if (valuationTimerRef.current) {
         clearInterval(valuationTimerRef.current);
       }
-      const dramaLines = buildValuationDrama(data.address, data.details);
-      setValuationLog(dramaLines.length ? [dramaLines[0]] : []);
-      let lineIndex = 1;
-      valuationTimerRef.current = setInterval(() => {
-        if (lineIndex < dramaLines.length) {
-          setValuationLog((prev) => [...prev, dramaLines[lineIndex]]);
-          lineIndex += 1;
-        }
-      }, 3000);
+      setValuationLog(["Checking live comparable data and running the pricing models…"]);
       progressInterval = setInterval(() => {
         const elapsed = Date.now() - startTime;
         const progress = Math.min(100, Math.round((elapsed / MIN_VALUATION_MS) * 100));
@@ -1304,10 +1287,6 @@ export default function Home() {
         return null;
       }
       const payload = await res.json();
-      const elapsed = Date.now() - startTime;
-      if (elapsed < MIN_VALUATION_MS) {
-        await new Promise((resolve) => setTimeout(resolve, MIN_VALUATION_MS - elapsed));
-      }
       price = Number(payload.suggested || payload.price) || null;
       setData((prev) => ({
         ...prev,
@@ -1320,6 +1299,7 @@ export default function Home() {
           average: price ?? undefined,
           rangeLow: payload.rangeLow,
           rangeHigh: payload.rangeHigh,
+          basis: payload.basis,
           report: payload.report,
           comps: payload.comps || [],
           rentalComps: payload.rentalComps || [],
@@ -1339,10 +1319,6 @@ export default function Home() {
         }
       }
       setLastValuationAt(Date.now());
-      setValuationLog((prev) => [
-        ...prev,
-        "Finalizing the working pricing range and summary…"
-      ]);
     } catch {
       setFeedback("Valuation failed. Please retry.");
     } finally {
@@ -1513,28 +1489,27 @@ export default function Home() {
     try {
       const pageUrl = typeof window !== "undefined" ? window.location.href : "";
       const userAgent = typeof window !== "undefined" ? window.navigator.userAgent : "";
-      const response = await fetch("/api/send-email", {
+      const response = await fetch("/api/notify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          type: "admin_problem_report",
+          kind: "problem_report",
           address: data.address,
-          name: data.seller.name || "Seller",
-          requesterEmail: reportEmail || data.seller.email,
-          message: reportMessage,
-          step,
-          appVersion: APP_VERSION,
-          pageUrl,
-          userAgent
+          message: `From: ${data.seller.name || "Seller"} <${reportEmail || data.seller.email || "no email"}>\nStep: ${step} (app ${APP_VERSION})\nPage: ${pageUrl}\nBrowser: ${userAgent}\n\n${reportMessage}`
         })
       });
       const result = await response.json().catch(() => ({}));
+      if (response.status === 401) throw new Error("verify_first");
       if (!response.ok || result?.success !== true) throw new Error("Email delivery unavailable");
       addMessage("assistant", "Thanks — your report was sent to the team.");
       setReportMessage("");
       setReportOpen(false);
-    } catch {
-      setFeedback("Report delivery is unavailable. Your message has not been sent.");
+    } catch (error: any) {
+      setFeedback(
+        error?.message === "verify_first"
+          ? "Please verify your email first (the activation step), or call/text 215-885-7600 and we'll take the report by phone."
+          : "Report delivery is unavailable right now. Please call or text 215-885-7600."
+      );
     } finally {
       setReportSending(false);
     }
@@ -1580,45 +1555,16 @@ export default function Home() {
       setSupabaseOtpActive(false);
     }
 
-    try {
-      const res = await fetch("/api/send-email", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          to: data.seller.email,
-          type: "activation_code",
-          name: data.seller.name || "Seller",
-          address: data.address
-        })
-      });
-      const payload = await res.json();
-      if (!res.ok || payload?.success !== true || payload?.mocked) {
-        throw new Error("Email delivery unavailable");
-      }
-      if (payload?.activationCode) {
-        setActivationCode(String(payload.activationCode));
-      }
-      if (payload?.activationUrl) {
-        setActivationLink(payload.activationUrl);
-      }
-      setActivationMocked(Boolean(payload?.mocked));
-      setActivationInput("");
-      if (payload?.mocked) {
-        setFeedback("Email provider not configured. Showing the code below for now.");
-        addMessage(
-          "assistant",
-          "Email isn’t configured yet, so I’m showing the activation code below for now."
-        );
-      } else {
-        setFeedback("Activation code sent.");
-        addMessage("assistant", `Activation code sent to ${data.seller.email}.`);
-      }
-    } catch {
-      setFeedback("Email failed to send. Try again.");
-      addMessage("assistant", "That email didn’t go through. Please try again.");
-    } finally {
-      setLoading(false);
-    }
+    // No fallback sender exists: say so honestly instead of a dead retry loop.
+    setActivationCode(null);
+    setActivationLink(null);
+    setActivationMocked(false);
+    setFeedback("Email verification isn't available right now. Use \"Continue without email\" and your agent will confirm your email with you.");
+    addMessage(
+      "assistant",
+      "Email verification isn't available right now. Continue without it and your agent will confirm your email with you directly."
+    );
+    setLoading(false);
   };
 
   const verifyActivationCode = async () => {
@@ -1811,6 +1757,31 @@ export default function Home() {
     setConsumerSignatureReady(false);
   };
 
+  // Accessibility fallback: render the typed legal name as the signature for
+  // sellers who cannot draw (keyboard-only, motor impairments, broken touch).
+  const useTypedConsumerSignature = () => {
+    const name = data.seller.name.trim();
+    if (!name) {
+      setConsumerNoticeError("Add your full name above first, then use the typed signature.");
+      return;
+    }
+    const canvas = consumerSignatureCanvasRef.current;
+    const ctx = consumerSignatureCtxRef.current;
+    if (!canvas || !ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const rect = canvas.getBoundingClientRect();
+    const width = rect.width || 420;
+    const height = rect.height || 140;
+    ctx.save();
+    ctx.font = "32px 'Playfair Display', 'Segoe Script', cursive";
+    ctx.fillStyle = "#111827";
+    ctx.textBaseline = "middle";
+    ctx.fillText(name, 16, height / 2, width - 32);
+    ctx.restore();
+    setConsumerSignatureReady(true);
+    setConsumerNoticeError(null);
+  };
+
   const extractConsumerNoticeToken = (signUrl: string) => {
     if (!signUrl) return "";
     try {
@@ -1894,11 +1865,14 @@ export default function Home() {
         paperwork: { ...prev.paperwork, consumerNoticeStatus: "signed" }
       }));
       addMessage("user", "I reviewed and signed the Consumer Notice.");
+      const archiveNote = payload.archived === false
+        ? " (Archiving is pending on our side; the emailed copy is the record for now.)"
+        : "";
       const noticeMessage = payload.agentEmailSent
         ? "Your Consumer Notice is signed and sent to the agent. You'll receive a copy after the agent signs."
         : "Your Consumer Notice is signed, but we couldn't send it to the agent. Please download your signed copy and contact ben@housingpa.com.";
       setNoticeRecoveryPdf(!payload.agentEmailSent && payload.signedPdfBase64 ? payload.signedPdfBase64 : null);
-      addMessage("assistant", noticeMessage);
+      addMessage("assistant", noticeMessage + archiveNote);
       setFeedback(noticeMessage);
       setStep("listing-intro");
     } catch (error: any) {
@@ -1957,80 +1931,6 @@ export default function Home() {
     setStep("acknowledgements");
   };
 
-  const requestConsumerNoticeFromAdmin = async ({
-    renotify = false,
-    officialOwner = data.paperwork.officialOwner
-  }: { renotify?: boolean; officialOwner?: boolean | null } = {}) => {
-    const name = data.seller.name.trim();
-    const email = data.seller.email.trim();
-    const phone = data.seller.phone.trim();
-
-    if (!name) {
-      setFeedback("Please add the seller name first.");
-      return false;
-    }
-    if (!email || !email.includes("@")) {
-      setFeedback("Please add a valid seller email.");
-      return false;
-    }
-    if (typeof officialOwner !== "boolean") {
-      setFeedback("Please confirm whether you are the official owner.");
-      return false;
-    }
-
-    setLoading(true);
-    setFeedback(renotify ? "Notifying agent again..." : "Notifying agent...");
-    try {
-      const pageUrl = typeof window !== "undefined" ? window.location.href : "";
-      const res = await fetch("/api/send-email", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "admin_consumer_notice",
-          address: data.address,
-          name,
-          requesterEmail: email,
-          phone,
-          officialOwner,
-          ownerRole: officialOwner ? "Official owner" : "Representative / not official owner",
-          finalPrice: data.finalPrice || data.valuation.average || null,
-          pageUrl
-        })
-      });
-      const payload = await res.json().catch(() => ({}));
-      if (!res.ok || !payload?.success) {
-        throw new Error(payload?.error || "Could not notify agent.");
-      }
-      setData((prev) => ({
-        ...prev,
-        paperwork: {
-          ...prev.paperwork,
-          ownerRole: officialOwner ? "owner" : "representative",
-          officialOwner,
-          consumerNoticeStatus: "requested"
-        }
-      }));
-      if (renotify) {
-        addMessage("user", "Please notify agent again.");
-      }
-      addMessage(
-        "assistant",
-        payload?.mocked
-          ? "Your Consumer Notice request is recorded. The Agent will prepare the eSign package and send it to your email."
-          : "Your Consumer Notice request was sent. The Agent will prepare the eSign package and send it to your email."
-      );
-      setStep("consumer-wait");
-      setFeedback("Consumer Notice email request sent.");
-      return true;
-    } catch {
-      setFeedback("Could not notify the agent. Please try again.");
-      addMessage("assistant", "I couldn’t notify the agent yet. Please try again.");
-      return false;
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleAcknowledgementsContinue = async () => {
     setSellerInfoAttempted(true);
     const officialOwner = data.paperwork.officialOwner;
@@ -2058,9 +1958,9 @@ export default function Home() {
     );
     addMessage(
       "assistant",
-      "Before we continue as a licensed agent, Pennsylvania law requires that you read and sign the Consumer Notice. Please review it on screen and sign so we can proceed."
+      "Let's verify your email next, so your paperwork and signatures are tied to you."
     );
-    setStep("consumer-notice");
+    setStep("activation");
   };
 
   const handleFinalPriceContinue = () => {
@@ -2097,9 +1997,12 @@ export default function Home() {
 
   const handleActivationContinue = () => {
     setData((prev) => ({ ...prev, activated: true }));
-    addMessage("user", "Listing activated.");
-    addMessage("assistant", "Consumer Notice is complete. Now we can prepare the listing agreement details.");
-    setStep("listing-intro");
+    addMessage("user", "Email step complete.");
+    addMessage(
+      "assistant",
+      "Before we continue as a licensed agent, Pennsylvania law requires that you read and sign the Consumer Notice. Please review it on screen and sign so we can proceed."
+    );
+    setStep("consumer-notice");
   };
 
   const pushInfo = (userText: string, assistantText: string) => {
@@ -2269,7 +2172,35 @@ export default function Home() {
       setFeedback("Please confirm the broker fee.");
       return;
     }
-    setFeedback("Agreement delivery is unavailable. No request or agreement has been sent. Agent review is required.");
+    setFeedback(null);
+    addMessage("user", `Listing Agreement requested at $${Number(data.finalPrice).toLocaleString()}.`);
+    addMessage(
+      "assistant",
+      "Got it. Benny prepares the Listing Agreement in the brokerage e-sign system and you'll receive it by email to sign. Two quick compliance questions while that's queued."
+    );
+    setStep("dual-agency");
+    void fetch("/api/notify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        kind: "listing_agreement_request",
+        address: data.address,
+        listingId: typeof window !== "undefined" ? window.localStorage.getItem("seller_ai_listing_server_id") || undefined : undefined,
+        message: `Price: $${Number(data.finalPrice).toLocaleString()} | Mailing: ${data.paperwork.mailingAddress} | Broker fee 5% consent: ${data.paperwork.brokerFeeConsent ? "agreed" : "DECLINED"} | Seller: ${data.seller.name} <${data.seller.email}> ${data.seller.phone}`
+      })
+    }).then(async (res) => {
+      if (!res.ok) {
+        addMessage(
+          "assistant",
+          "Heads up: the automatic office notification didn't go through, so please also call or text 215-885-7600 to let us know the agreement details are ready."
+        );
+      }
+    }).catch(() => {
+      addMessage(
+        "assistant",
+        "Heads up: the automatic office notification didn't go through, so please also call or text 215-885-7600 to let us know the agreement details are ready."
+      );
+    });
   };
 
   const handleDualAgencyContinue = () => {
@@ -2292,21 +2223,20 @@ export default function Home() {
         "assistant",
         "You will receive a lead-based paint brochure and disclosure as mandated by law for homes built before 1978."
       );
-      fetch("/api/send-email", {
+      void fetch("/api/notify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          type: "admin_lead_paint",
+          kind: "lead_paint",
           address: data.address,
-          name: data.seller.name || "Seller",
-          to: "",
-          requesterEmail: data.seller.email
+          listingId: typeof window !== "undefined" ? window.localStorage.getItem("seller_ai_listing_server_id") || undefined : undefined,
+          message: `Seller: ${data.seller.name || "Seller"} <${data.seller.email || "no email"}> — home reported built before 1978.`
         })
       }).catch(() => null);
     }
     addMessage(
       "assistant",
-      "Thanks. We’ll send the listing agreement for e-signature and wait for verification."
+      "Thanks. Benny is preparing your Listing Agreement for e-signature — watch your email for the signing request. This screen updates when it's released."
     );
     setStep("listing-wait");
   };
@@ -2374,17 +2304,15 @@ export default function Home() {
     }
     setLoading(true);
     try {
-      const response = await fetch("/api/send-email", {
+      const response = await fetch("/api/notify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          type: "admin_document_upload",
+          kind: "document_upload",
           address: data.address,
-          name: data.seller.name || "Seller",
-          requesterEmail: data.seller.email,
+          listingId: typeof window !== "undefined" ? window.localStorage.getItem("seller_ai_listing_server_id") || undefined : undefined,
           documents: data.paperwork.extraUploads,
-          propertyType: data.details.propertyType,
-          isMultiFamily: data.paperwork.isMultiFamily
+          message: `Seller: ${data.seller.name || "Seller"} <${data.seller.email || "no email"}> | Type: ${data.details.propertyType}${data.paperwork.isMultiFamily ? " (multi-family)" : ""}`
         })
       });
       const result = await response.json().catch(() => ({}));
@@ -2392,7 +2320,7 @@ export default function Home() {
       addMessage("assistant", "Thanks — I notified the team about the uploaded documents.");
       setFeedback(null);
     } catch {
-      setFeedback("Document notification is unavailable. The team has not been notified.");
+      setFeedback("Document notification is unavailable right now. Please call or text 215-885-7600 so the team knows.");
     } finally {
       setLoading(false);
     }
@@ -2650,51 +2578,6 @@ export default function Home() {
     return `$${Number(value).toLocaleString()}`;
   };
 
-  function buildValuationDrama(address: string, details: ListingData["details"]) {
-    const lines: string[] = [
-      "Collecting recent closed sales in the area…",
-      "Scanning active listings and pending contracts…",
-      "Comparing square footage, beds/baths, and condition…",
-      "Checking proximity to schools, parks, and transit…",
-      "Reviewing price reductions and days-on-market trends…",
-      "Normalizing for upgrades and unique features…",
-      "Cross-checking public records and tax data…",
-      "Reviewing local inventory and listing context…"
-    ];
-
-    if (details.condition === "new" || details.condition === "great") {
-      lines.push("Condition rating looks strong and should be reviewed in the pricing context.");
-    } else if (details.condition === "fixer" || details.condition === "rehab") {
-      lines.push("Accounting for needed repairs and renovation costs.");
-    }
-
-    if (details.features.includes("Central air")) {
-      lines.push("Central air adds a measurable premium in many comps.");
-    }
-    if (details.features.some((f) => f.toLowerCase().includes("deck") || f.toLowerCase().includes("patio"))) {
-      lines.push("Outdoor living space is a strong buyer signal right now.");
-    }
-    if (details.features.some((f) => f.toLowerCase().includes("garage"))) {
-      lines.push("Garage parking typically boosts desirability and pricing.");
-    }
-
-    if (/park|trail|green|lake|river|creek/i.test(address)) {
-      lines.push("Wow — proximity to green space could be a highlight.");
-    } else {
-      lines.push("Comparing nearby amenities that could strengthen pricing.");
-    }
-
-    if (details.propertyType === "commercial") {
-      lines.push("Layering in income and lease comps for a smarter band.");
-    }
-    if (details.propertyType === "industrial") {
-      lines.push("Weighting clear height, dock doors, and replacement cost signals.");
-    }
-
-    lines.push("Finalizing the value range and recommendation…");
-    return lines;
-  }
-
   const renderStepCard = () => {
     switch (step) {
       case "intro":
@@ -2702,8 +2585,8 @@ export default function Home() {
           <div className="message assistant">
             <div className="card-bubble intro-bubble">
               <div className="assistant-intro-profile">
-                <img src="/Ben-Hen-Head.jpg" alt="Beny Hen" />
-                <span>Beny Hen</span>
+                <img src="/Ben-Hen-Head.jpg" alt="Benny Hen" />
+                <span>Benny Hen</span>
               </div>
               <h3>Welcome</h3>
               <TypewriterText text={INTRO_TEXT} onDone={() => setIntroComplete(true)} />
@@ -2720,7 +2603,6 @@ export default function Home() {
                   type="button"
                   className="btn btn-primary"
                   onClick={handleIntroContinue}
-                  disabled={!introComplete}
                 >
                   Let’s get started
                 </button>
@@ -3075,12 +2957,12 @@ export default function Home() {
         }
       case "valuation":
         const valuationSteps = [
-          { icon: "🧠", label: "AI sources" },
-          { icon: "📊", label: "Feature match" },
-          { icon: "📍", label: "Neighborhood demand" },
-          { icon: "🏘️", label: "Comps & MLS scan" },
-          { icon: "🔍", label: "Outlier checks" },
-          { icon: "✅", label: "Finalize range" }
+          { icon: "🏠", label: "Property facts" },
+          { icon: "🏘️", label: "Live comp data" },
+          { icon: "📊", label: "Census context" },
+          { icon: "🧠", label: "AI opinions" },
+          { icon: "🔍", label: "Range check" },
+          { icon: "✅", label: "Finalize" }
         ];
         const rangeLow = data.valuation.rangeLow ?? data.valuation.average ?? 0;
         const rangeHigh = data.valuation.rangeHigh ?? data.valuation.average ?? 0;
@@ -3175,6 +3057,11 @@ export default function Home() {
                     <div className="valuation-suggested">
                       Suggested Pricing Input: {formatCurrency(data.valuation.average)}
                     </div>
+                    <div className="comp-meta" style={{ marginTop: 6 }}>
+                      {data.valuation.basis === "live_comps"
+                        ? "Based on live comparable data (RentCast) — not an appraisal."
+                        : "Modeled estimate from property facts and AI opinions — no live comps were available. Not an appraisal."}
+                    </div>
                   </div>
                   <div className="step-explainer">
                     Treat this as a working input, not a final valuation or final list price. It can support the Listing Agreement draft and later review.
@@ -3197,7 +3084,7 @@ export default function Home() {
                 <>
                   <div className="summary-text">
                     {data.valuation.report ? (
-                      <div dangerouslySetInnerHTML={{ __html: data.valuation.report }} />
+                      <div style={{ whiteSpace: "pre-line" }}>{data.valuation.report}</div>
                     ) : (
                       "Here’s the breakdown behind the working pricing input."
                     )}
@@ -3214,13 +3101,14 @@ export default function Home() {
                             {typeof comp.baths === "number" ? ` · ${comp.baths} ba` : ""}
                           </div>
                           {comp.soldDate && <div className="comp-meta">Sold: {comp.soldDate}</div>}
+                          {comp.listedDate && <div className="comp-meta">Listed: {comp.listedDate}</div>}
                           {typeof comp.daysOnMarket === "number" && (
                             <div className="comp-meta">Days on market: {comp.daysOnMarket}</div>
                           )}
                           {typeof comp.distanceMiles === "number" && (
                             <div className="comp-meta">Distance: {comp.distanceMiles} mi</div>
                           )}
-                          {comp.modeled && <div className="comp-meta">Source: modeled local spread</div>}
+                          {comp.source && <div className="comp-meta">Source: {comp.source}</div>}
                           {comp.condition && <div className="comp-meta">Condition: {comp.condition}</div>}
                           {comp.features && comp.features.length > 0 && (
                             <div className="comp-meta">Features: {comp.features.slice(0, 4).join(", ")}</div>
@@ -3723,9 +3611,11 @@ export default function Home() {
                 <button type="button" className="btn btn-primary" onClick={sendActivationEmail} disabled={loading}>
                   {loading ? "Sending..." : "Send activation email"}
                 </button>
-                <button type="button" className="btn btn-ghost" onClick={handleActivationContinue}>
-                  Skip email
-                </button>
+                {!isServerAuthAvailable() && (
+                  <button type="button" className="btn btn-ghost" onClick={handleActivationContinue}>
+                    Continue without email
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn btn-ghost"
@@ -3854,7 +3744,7 @@ export default function Home() {
                       onPointerLeave={stopConsumerSignature}
                       onPointerCancel={stopConsumerSignature}
                     />
-                    <div className="consumer-signature-help">Sign with your finger, stylus, or mouse.</div>
+                    <div className="consumer-signature-help">Sign with your finger, stylus, or mouse — or use a typed signature.</div>
                   </div>
                   {consumerNoticeError && <p className="sign-error">{consumerNoticeError}</p>}
                 </div>
@@ -3871,6 +3761,12 @@ export default function Home() {
                 <button type="button" className="btn btn-ghost" onClick={clearConsumerSignature}>
                   Clear signature
                 </button>
+                <button type="button" className="btn btn-ghost" onClick={useTypedConsumerSignature}>
+                  Use typed signature
+                </button>
+                <a className="btn btn-ghost" href="/docs/consumer-notice.pdf" target="_blank" rel="noreferrer">
+                  Open PDF in new tab
+                </a>
                 <button
                   type="button"
                   className="btn btn-ghost"
@@ -3945,9 +3841,6 @@ export default function Home() {
                   disabled={loading}
                 >
                   Open Consumer Notice
-                </button>
-                <button type="button" className="btn btn-ghost" onClick={markConsumerNoticeSigned}>
-                  Agent: approve after CN complete
                 </button>
               </div>
 
@@ -4274,12 +4167,6 @@ export default function Home() {
                   <span className="thinking-dot" />
                 </span>
               </div>
-              <div className="quick-actions">
-                <button type="button" className="btn btn-ghost" onClick={markListingAgreementSigned}>
-                  Mark as signed (Agent)
-                </button>
-              </div>
-
               <div style={{ marginTop: 16 }}>
                 <p className="summary-text">
                   While we wait, want to share more info or ask anything?

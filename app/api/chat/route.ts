@@ -11,7 +11,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const openaiApiKey = process.env.OPENAI_API_KEY || "";
-const geminiApiKey = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY || "";
+const geminiApiKey = process.env.GEMINI_API_KEY || "";
 const manusApiKey = process.env.MANUS_API_KEY || "";
 const manusBaseUrl = process.env.MANUS_API_BASE_URL || "";
 const manusApiUrl =

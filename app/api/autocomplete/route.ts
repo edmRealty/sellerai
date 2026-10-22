@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getClientId, guardRateLimit, RateLimitError } from "@/lib/api-safety";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -350,6 +351,12 @@ function mergeSuggestions(text: string, groups: Suggestion[][]) {
 
 export async function POST(req: Request) {
   try {
+    try {
+      guardRateLimit({ bucket: "autocomplete", id: getClientId(req), maxCalls: 60, windowMs: 60_000, blockMs: 60_000 });
+    } catch (error) {
+      if (error instanceof RateLimitError) return NextResponse.json({ results: [] }, { status: 429 });
+      throw error;
+    }
     const body = await req.json().catch(() => ({}));
     const text = cleanLabel(body?.text || body?.query || body?.address || "");
     if (!text || text.length < 2) {

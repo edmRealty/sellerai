@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAuthContext } from "@/lib/auth";
+import { findAuthUserByEmail } from "@/lib/admin-users";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const runtime = "nodejs";
@@ -17,9 +18,7 @@ export async function GET(req: Request) {
   if ("response" in access) return access.response;
   const email = new URL(req.url).searchParams.get("email")?.trim().toLowerCase();
   if (!email) return NextResponse.json({ error: "email required" }, { status: 400 });
-  const { data, error } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  const user = data.users.find((candidate) => candidate.email?.toLowerCase() === email);
+  const user = await findAuthUserByEmail(email);
   return NextResponse.json(user ? [{ email: user.email, exists: true, id: user.id }] : []);
 }
 

@@ -1,3 +1,3 @@
 export async function GET() {
-  return Response.json({ version: "v26" });
+  return Response.json({ version: "v42" });
 }
