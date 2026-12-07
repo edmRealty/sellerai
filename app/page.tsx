@@ -9,10 +9,32 @@ import {
   pullServerPaperworkIntoLocal,
   scheduleListingSync,
   sendAuthOtp,
-  uploadListingPhoto,
   verifyAuthOtp
 } from "@/lib/listing-sync";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { AddressArt, ContinueListing, HousePreview, JourneySidebar, ProgressMeter, StepInfo } from "@/components/seller/flow-bits";
+import { AgreementWizard } from "@/components/seller/agreement-wizard";
+import { PhotoStudio, type SellerPhoto } from "@/components/seller/photo-studio";
+import { AddonPrompt, BrokerSend, ShowingPrep } from "@/components/seller/showing-and-broker";
+import { DEFAULT_CHARGES } from "@/lib/listing-charges";
+import {
+  CONSUMER_NOTICE_LINE,
+  ESIGN_PLAIN_HELP,
+  LISTING_INTRO_LINE,
+  PRICE_REASSURANCE,
+  brokerFeeAmount,
+  consumerNoticeVideoUrl,
+  finalConsentText,
+  journeyNav,
+  missingBeforeBroker,
+  nextRequiredAddon,
+  progressForStep,
+  propertyGreeting,
+  stepHelp,
+  youtubeEmbedUrl,
+  type ListingChoices
+} from "@/lib/seller-journey";
+import { clientStreetViewPhoto } from "@/lib/street-view";
 
 const APP_VERSION = "v42";
 const VALUATION_CACHE_VERSION = "v43-truthful";
@@ -248,7 +270,16 @@ type ListingData = {
     agency: boolean;
     fairHousing: boolean;
     mls: boolean;
+    tcpa?: boolean;
   };
+  listingChoices?: ListingChoices;
+  addonDone?: string[];
+  photoPlan?: "own" | "pro" | "";
+  photoItems?: SellerPhoto[];
+  photoConsent?: boolean;
+  emailConfirmed?: boolean;
+  showingPrepSeen?: boolean;
+  finalConsent?: boolean;
   seller: {
     name: string;
     email: string;
@@ -270,7 +301,11 @@ type ListingData = {
     builtBefore1978: "yes" | "no" | "";
     consumerNoticeStatus: "not_sent" | "requested" | "sent" | "signed";
     consumerNoticeUrl?: string;
+    consumerNoticePackageId?: string;
+    consumerNoticeArchiveRef?: string;
     listingAgreementStatus: "not_sent" | "sent" | "signed";
+    listingAgreementPackageId?: string;
+    listingAgreementArchiveRef?: string;
     isMultiFamily: boolean;
     extraUploads: string[];
   };
@@ -303,13 +338,19 @@ type ChatStep =
   | "consumer-notice"
   | "consumer-wait"
   | "listing-intro"
+  | "listing-wizard"
   | "listing-details"
   | "dual-agency"
   | "lead-paint"
   | "listing-wait"
+  | "addon-mls"
+  | "addon-yard-sign"
+  | "addon-lockbox"
   | "marketing-intro"
   | "photos"
+  | "showing-prep"
   | "description"
+  | "broker-review"
   | "dashboard";
 
 const DEFAULT_DATA: ListingData = {
@@ -404,31 +445,6 @@ const hydrateListingData = (loaded: Partial<ListingData> | null | undefined) => 
 const INTRO_TEXT =
   "Hi, I am Ben's online assistant, and I can take you step by step toward listing your property with Quinn & Wilson. Your listing agent is Benny Hen, Associate Broker, Pennsylvania license #AB069631.";
 
-const WORKFLOW_PROGRESS: Record<ChatStep, { label: string; percent: number }> = {
-  intro: { label: "Welcome", percent: 5 },
-  confirm: { label: "Property check", percent: 12 },
-  details: { label: "Property check", percent: 18 },
-  features: { label: "Features", percent: 28 },
-  valuation: { label: "Estimate", percent: 42 },
-  addons: { label: "Seller info", percent: 52 },
-  acknowledgements: { label: "Seller info", percent: 56 },
-  "final-price": { label: "Agreement estimate", percent: 66 },
-  activation: { label: "Verify email", percent: 74 },
-  ownership: { label: "Paperwork", percent: 80 },
-  "consumer-notice": { label: "Consumer Notice", percent: 84 },
-  "consumer-wait": { label: "Consumer Notice", percent: 88 },
-  "listing-intro": { label: "Listing Agreement", percent: 90 },
-  "listing-details": { label: "Listing Agreement", percent: 92 },
-  "dual-agency": { label: "Compliance", percent: 94 },
-  "lead-paint": { label: "Compliance", percent: 96 },
-  "listing-wait": { label: "Signing", percent: 97 },
-  "marketing-intro": { label: "Marketing", percent: 98 },
-  photos: { label: "Marketing", percent: 99 },
-  description: { label: "Marketing", percent: 99 },
-  dashboard: { label: "Ready", percent: 100 }
-};
-
-
 function TypewriterText({
   text,
   onDone
@@ -477,6 +493,7 @@ export default function Home() {
   const [chatInput, setChatInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [chatting, setChatting] = useState(false);
+  const [sideQuestion, setSideQuestion] = useState(false);
   const [valuationRunning, setValuationRunning] = useState(false);
   const [valuationLog, setValuationLog] = useState<string[]>([]);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -484,7 +501,6 @@ export default function Home() {
   const [activationCode, setActivationCode] = useState<string | null>(null);
   const [activationInput, setActivationInput] = useState("");
   const [emailVerified, setEmailVerified] = useState(false);
-  const [activationMocked, setActivationMocked] = useState(false);
   const [supabaseOtpActive, setSupabaseOtpActive] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportMessage, setReportMessage] = useState("");
@@ -566,7 +582,6 @@ export default function Home() {
   const valuationTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const postStepMessagesRef = useRef<ChatMessage[]>([]);
   const previousStepRef = useRef<ChatStep | null>(null);
-  const consumerSignedRef = useRef(false);
   const lastPromptSnapshotRef = useRef<{ step: ChatStep; prompt: string } | null>(null);
   const autocompleteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autocompleteAbortRef = useRef<AbortController | null>(null);
@@ -678,25 +693,6 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    if (consumerSignedRef.current) return;
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("consumerSigned") !== "1") return;
-    consumerSignedRef.current = true;
-    setData((prev) => ({
-      ...prev,
-      paperwork: { ...prev.paperwork, consumerNoticeStatus: "signed" }
-    }));
-    setView("chat");
-    setStep("listing-intro");
-    addMessage(
-      "assistant",
-      "Your Consumer Notice is signed. You'll receive the completed copy after the agent signs."
-    );
-    window.history.replaceState({}, "", window.location.pathname);
-  }, [data.address]);
-
-  useEffect(() => {
     if (typeof window === "undefined") return;
     if (!hasSkippedInitialSessionSaveRef.current) {
       hasSkippedInitialSessionSaveRef.current = true;
@@ -740,6 +736,7 @@ export default function Home() {
         if (!raw) return;
         const latest = hydrateListingData(JSON.parse(raw));
         if (latest.paperwork.consumerNoticeStatus !== "signed") return;
+        if (!latest.paperwork.consumerNoticeArchiveRef) return;
         if (data.paperwork.consumerNoticeStatus === "signed") return;
 
         setData(latest);
@@ -767,13 +764,15 @@ export default function Home() {
         if (!raw) return;
         const latest = hydrateListingData(JSON.parse(raw));
         if (latest.paperwork.listingAgreementStatus !== "signed") return;
+        if (!latest.paperwork.listingAgreementArchiveRef) return;
         if (data.paperwork.listingAgreementStatus === "signed") return;
 
         setData(latest);
-        setStep("lead-paint");
+        const nextAddon = nextRequiredAddon(latest.listingChoices, latest.addonDone);
+        setStep(nextAddon || "marketing-intro");
         addMessage(
           "assistant",
-          "Agent released the signed Listing Agreement. Next, we’ll handle required disclosure items."
+          "Signed, thank you. The listing agreement is on file."
         );
       } catch {
         // ignore local demo sync issues
@@ -978,7 +977,6 @@ export default function Home() {
     setActivationCode(null);
     setActivationInput("");
     setEmailVerified(false);
-    setActivationMocked(false);
     setReportOpen(false);
     setReportMessage("");
     setReportEmail("");
@@ -1063,13 +1061,14 @@ export default function Home() {
     if (cachedLookup?.address && cachedLookup?.details) {
       const resolvedAddress = cachedLookup.address;
       const updatedDetails = { ...data.details, ...cachedLookup.details };
+      const street = await clientStreetViewPhoto(resolvedAddress).catch(() => null);
       const nextData = {
         ...data,
         address: resolvedAddress,
         propertyLookupVersion: PROPERTY_LOOKUP_CACHE_VERSION,
         details: updatedDetails,
         census: cachedLookup.census || data.census,
-        propertyPhoto: cachedLookup.propertyPhoto
+        propertyPhoto: street || cachedLookup.propertyPhoto
       };
       setData(nextData);
       setAddressInput(resolvedAddress);
@@ -1096,7 +1095,8 @@ export default function Home() {
       const resolvedAddress = payload?.address || addressInput.trim();
       const updatedDetails = payload?.details ? { ...data.details, ...payload.details } : data.details;
       const census = payload?.census || undefined;
-      const propertyPhoto = payload?.propertyPhoto || undefined;
+      const street = await clientStreetViewPhoto(resolvedAddress).catch(() => null);
+      const propertyPhoto = street || payload?.propertyPhoto || undefined;
       const nextData = {
         ...data,
         address: resolvedAddress,
@@ -1353,7 +1353,7 @@ export default function Home() {
     addMessage("user", "Yes! That sounds right.");
     addMessage(
       "assistant",
-      "Great. We’ll treat this as an estimate for now. The final Listing Price can be changed later; this number helps us prepare the Listing Agreement and keep the workflow moving."
+      PRICE_REASSURANCE
     );
     setStep("acknowledgements");
   };
@@ -1405,7 +1405,7 @@ export default function Home() {
       addMessage("user", `My target price is $${numeric.toLocaleString()}.`);
       addMessage(
         "assistant",
-        "Great. We’ll treat this as an estimate for now. The final Listing Price can be changed later; this number helps us prepare the Listing Agreement and keep the workflow moving."
+        PRICE_REASSURANCE
       );
       setStep("acknowledgements");
       return;
@@ -1416,7 +1416,7 @@ export default function Home() {
       addMessage("user", `My target price is $${numeric.toLocaleString()}.`);
       addMessage(
         "assistant",
-        "Great. We’ll treat this as an estimate for now. The final Listing Price can be changed later; this number helps us prepare the Listing Agreement and keep the workflow moving."
+        PRICE_REASSURANCE
       );
       setStep("acknowledgements");
       return;
@@ -1476,6 +1476,7 @@ export default function Home() {
       );
     }
     addMessage("assistant", "We can still adjust later, but we’ll proceed with your target for now.");
+    addMessage("assistant", PRICE_REASSURANCE);
     setStep("acknowledgements");
   };
 
@@ -1545,7 +1546,6 @@ export default function Home() {
         setSupabaseOtpActive(true);
         setActivationCode(null);
         setActivationLink(null);
-        setActivationMocked(false);
         setActivationInput("");
         setFeedback("Activation code sent.");
         addMessage("assistant", `Activation code sent to ${data.seller.email}.`);
@@ -1558,7 +1558,6 @@ export default function Home() {
     // No fallback sender exists: say so honestly instead of a dead retry loop.
     setActivationCode(null);
     setActivationLink(null);
-    setActivationMocked(false);
     setFeedback("Email verification isn't available right now. Use \"Continue without email\" and your agent will confirm your email with you.");
     addMessage(
       "assistant",
@@ -1845,6 +1844,50 @@ export default function Home() {
     setConsumerNoticeError(null);
     setFeedback("Signing Consumer Notice...");
     try {
+      const created = await fetch("/api/esign/packages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "consumer_notice",
+          sellerName: data.seller.name,
+          sellerEmail: data.seller.email,
+          address: data.address,
+          listingId: window.localStorage.getItem("seller_ai_listing_server_id") || undefined,
+          idempotencyKey: `${data.address}:${data.seller.email}:consumer_notice`
+        })
+      });
+      const createdPayload = await created.json().catch(() => ({}));
+      const packageId = createdPayload?.package?.id as string | undefined;
+      if (packageId) {
+        const practice = await fetch("/api/esign/practice-sign", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            packageId,
+            signatureDataUrl: consumerSignatureCanvasRef.current?.toDataURL("image/png") || ""
+          })
+        });
+        const practicePayload = await practice.json().catch(() => ({}));
+        if (practice.ok && practicePayload?.success) {
+          setData((prev) => ({
+            ...prev,
+            paperwork: {
+              ...prev.paperwork,
+              consumerNoticeStatus: "signed",
+              consumerNoticePackageId: packageId,
+              consumerNoticeArchiveRef: practicePayload.archiveRef
+            }
+          }));
+          addMessage("user", "I reviewed and signed the Consumer Notice.");
+          addMessage("assistant", "Signed, thank you.");
+          setFeedback("Signed, thank you.");
+          setStep("listing-intro");
+          return;
+        }
+        if (practice.status !== 403) {
+          throw new Error(practicePayload?.error || "The Consumer Notice could not be signed.");
+        }
+      }
       const token = await prepareConsumerNoticeToken();
       const signatureDataUrl = consumerSignatureCanvasRef.current?.toDataURL("image/png") || "";
       const res = await fetch("/api/consumer-notice/sign", {
@@ -1956,11 +1999,25 @@ export default function Home() {
       "user",
       `Seller info submitted. Official owner: ${officialOwner ? "yes" : "no"}.`
     );
-    addMessage(
-      "assistant",
-      "Let's verify your email next, so your paperwork and signatures are tied to you."
-    );
-    setStep("activation");
+    const confirmed = await fetch("/api/seller/confirm-email", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: data.seller.name,
+        email: data.seller.email,
+        phone: data.seller.phone,
+        address: data.address,
+        consent: data.acknowledgements.agency === true && data.acknowledgements.fairHousing === true && data.acknowledgements.tcpa === true
+      })
+    });
+    const confirmation = await confirmed.json().catch(() => ({}));
+    if (!confirmed.ok || !confirmation?.success) {
+      setFeedback("Check your name, email, and the consent boxes, then try again.");
+      return;
+    }
+    setData((prev) => ({ ...prev, emailConfirmed: true }));
+    addMessage("assistant", CONSUMER_NOTICE_LINE);
+    setStep("consumer-notice");
   };
 
   const handleFinalPriceContinue = () => {
@@ -1974,15 +2031,61 @@ export default function Home() {
   };
 
   const handlePhotosContinue = () => {
-    addMessage("user", `${data.photos.length} photo${data.photos.length === 1 ? "" : "s"} added.`);
-    addMessage("assistant", "Tell me how you want the listing description to read.");
-    setStep("description");
+    addMessage("user", `${(data.photoItems?.length || data.photos.length)} photo${(data.photoItems?.length || data.photos.length) === 1 ? "" : "s"} added.`);
+    addMessage("assistant", "Next, a short look at how to get ready for showings.");
+    setStep("showing-prep");
   };
 
   const handleDescriptionContinue = () => {
     addMessage("user", "Description drafted.");
-    addMessage("assistant", "Great. Your dashboard is ready with next steps.");
-    setStep("dashboard");
+    addMessage("assistant", "When you are ready, send the package to your broker.");
+    setStep("broker-review");
+  };
+
+  const submitToBroker = async () => {
+    const percent = data.listingChoices?.commissionPercent || DEFAULT_CHARGES.commissionPercent;
+    const price = Number(data.finalPrice || data.valuation.average || 0);
+    const missing = missingBeforeBroker({
+      address: data.address,
+      price,
+      email: data.seller.email,
+      consumerNoticeSigned: data.paperwork.consumerNoticeStatus === "signed",
+      listingAgreementSigned: data.paperwork.listingAgreementStatus === "signed",
+      choices: data.listingChoices,
+      completedAddons: data.addonDone,
+      photoCount: (data.photoItems?.length || 0) || data.photos.length,
+      photoConsent: data.photoConsent === true,
+      showingPrepSeen: data.showingPrepSeen === true,
+      finalConsent: data.finalConsent === true
+    });
+    if (missing.length) {
+      setFeedback("A few steps are still open before this can go to your broker.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const response = await fetch("/api/broker-review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          address: data.address,
+          sellerName: data.seller.name,
+          sellerEmail: data.seller.email,
+          price,
+          commissionPercent: percent,
+          consent: true
+        })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload?.success) throw new Error(payload?.error || "Could not send the package.");
+      addMessage("assistant", "Your package is with your broker for review.");
+      setFeedback("Your package is with your broker for review.");
+      setStep("dashboard");
+    } catch (error: any) {
+      setFeedback(String(error?.message || "Could not send the package."));
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleSigningContinue = () => {
@@ -2147,8 +2250,8 @@ export default function Home() {
   };
 
   const handleListingIntroContinue = () => {
-    addMessage("user", "I’m ready.");
-    addMessage("assistant", "Great. Let’s finalize a few items for the listing agreement.");
+    addMessage("user", "Send me the agreement now.");
+    addMessage("assistant", "I have a few questions… Are you ready?");
     setData((prev) => ({
       ...prev,
       paperwork: {
@@ -2156,7 +2259,96 @@ export default function Home() {
         mailingAddress: prev.paperwork.mailingAddress || prev.address
       }
     }));
-    setStep("listing-details");
+    setStep("listing-wizard");
+  };
+
+  const handleWizardSubmit = (choices: ListingChoices) => {
+    setData((prev) => ({
+      ...prev,
+      listingChoices: choices,
+      acknowledgements: { ...prev.acknowledgements, mls: choices.mls === true },
+      paperwork: {
+        ...prev.paperwork,
+        brokerFeeConsent: true,
+        brokerFeePercent: choices.commissionPercent,
+        mailingAddress: prev.paperwork.mailingAddress || prev.address
+      }
+    }));
+    addMessage("user", "The agreement choices are in.");
+    addMessage("assistant", "Two short compliance questions, and then the agreement is ready to sign.");
+    setStep("dual-agency");
+  };
+
+  const advanceAfterAgreement = (packageId: string, archiveRef?: string) => {
+    const nextStep = nextRequiredAddon(data.listingChoices, data.addonDone) || "marketing-intro";
+    setData((prev) => ({
+      ...prev,
+      paperwork: {
+        ...prev.paperwork,
+        listingAgreementStatus: "signed",
+        listingAgreementPackageId: packageId,
+        listingAgreementArchiveRef: archiveRef || prev.paperwork.listingAgreementArchiveRef
+      }
+    }));
+    addMessage("assistant", "Signed, thank you.");
+    setStep(nextStep);
+  };
+
+  const finishAddon = (id: string) => {
+    const done = Array.from(new Set([...(data.addonDone || []), id]));
+    setData((prev) => ({ ...prev, addonDone: done }));
+    setStep(nextRequiredAddon(data.listingChoices, done) || "marketing-intro");
+  };
+
+  const signListingAgreement = async () => {
+    if (!data.seller.name.trim()) {
+      setFeedback("Add your name before signing.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const created = await fetch("/api/esign/packages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "listing_agreement",
+          sellerName: data.seller.name,
+          sellerEmail: data.seller.email,
+          address: data.address,
+          listingId: window.localStorage.getItem("seller_ai_listing_server_id") || undefined,
+          reusePackageId: data.paperwork.consumerNoticePackageId,
+          idempotencyKey: `${data.address}:${data.seller.email}:listing_agreement`
+        })
+      });
+      const createdPayload = await created.json().catch(() => ({}));
+      const packageId = createdPayload?.package?.id as string | undefined;
+      if (!packageId) throw new Error("The agreement package could not be prepared.");
+      const canvas = document.createElement("canvas");
+      canvas.width = 420;
+      canvas.height = 120;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Could not prepare the signature.");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, 420, 120);
+      ctx.fillStyle = "#111827";
+      ctx.font = "36px serif";
+      ctx.fillText(data.seller.name, 16, 72);
+      const practice = await fetch("/api/esign/practice-sign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ packageId, signatureDataUrl: canvas.toDataURL("image/png") })
+      });
+      const practicePayload = await practice.json().catch(() => ({}));
+      if (!practice.ok || !practicePayload?.success) {
+        throw new Error(practicePayload?.error || "The agreement could not be signed yet.");
+      }
+      setFeedback("Signed, thank you.");
+      advanceAfterAgreement(packageId, practicePayload.archiveRef);
+    } catch (error: any) {
+      setFeedback(String(error?.message || "The agreement could not be signed yet."));
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleListingDetailsContinue = () => {
@@ -2487,7 +2679,13 @@ export default function Home() {
       "lead-paint",
       "listing-wait",
       "marketing-intro",
+      "listing-wizard",
+      "addon-mls",
+      "addon-yard-sign",
+      "addon-lockbox",
       "photos",
+      "showing-prep",
+      "broker-review",
       "description"
     ]);
 
@@ -2558,11 +2756,13 @@ export default function Home() {
       const payload = await res.json();
       const reply = payload?.reply || "Thanks! I captured that. Let me know if you want to continue.";
       addMessage("assistant", reply);
+      setSideQuestion(true);
     } catch {
       addMessage(
         "assistant",
         "Thanks! I captured that note. If you have a question, ask away or use the step card to continue."
       );
+      setSideQuestion(true);
     } finally {
       setChatting(false);
     }
@@ -2588,16 +2788,27 @@ export default function Home() {
                 <img src="/Ben-Hen-Head.jpg" alt="Benny Hen" />
                 <span>Benny Hen</span>
               </div>
-              <h3>Welcome</h3>
+              <h3>
+                Welcome <StepInfo label="About this step" text={stepHelp("intro", data.listingChoices)} />
+              </h3>
               <TypewriterText text={INTRO_TEXT} onDone={() => setIntroComplete(true)} />
               <div className="subject-property-intro">
                 <span>Subject property</span>
                 <strong>{data.address}</strong>
                 <p>
+                  {propertyGreeting({
+                    address: data.address,
+                    propertyType: data.details.propertyType,
+                    squareFeet: data.details.squareFeet,
+                    bedrooms: data.details.bedrooms
+                  })}
+                </p>
+                <p>
                   I found this property and pulled a few initial details: {getPropertySummaryText(data.details)}.
                   We&apos;ll verify those facts together before preparing pricing inputs, paperwork, and listing next steps.
                 </p>
               </div>
+              <HousePreview url={data.propertyPhoto?.url} caption={data.propertyPhoto?.caption} address={data.address} />
               <div className="quick-actions">
                 <button
                   type="button"
@@ -2633,20 +2844,7 @@ export default function Home() {
                   )}
                 </div>
               </div>
-              {data.propertyPhoto?.url && (
-                <figure className="property-preview">
-                  <img
-                    src={data.propertyPhoto.url}
-                    alt={`Nearby street-level view for ${data.address}`}
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                  />
-                  <figcaption>
-                    {data.propertyPhoto.caption || "Nearby street-level property view"}
-                    {data.propertyPhoto.source ? ` · ${data.propertyPhoto.source}` : ""}
-                  </figcaption>
-                </figure>
-              )}
+              <HousePreview url={data.propertyPhoto?.url} caption={data.propertyPhoto?.caption} address={data.address} />
               <div className="quick-actions">
                 <button type="button" className="btn btn-primary" onClick={handleConfirmYes}>
                   Looks right — continue
@@ -3313,11 +3511,28 @@ export default function Home() {
                       }
                     />
                   </label>
+                  <p className="tcpa-consent">
+                    By entering your phone number and email and continuing, you agree that Benny Hen and Quinn &amp; Wilson, Inc. REALTORS® may contact you about this property and your listing by phone call, text message, and email, including with automated technology. Consent is not a condition of any service. Message and data rates may apply; reply STOP to opt out of texts.{" "}
+                    <a href="https://housingpa.com/privacy-policy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
+                  </p>
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={data.acknowledgements.tcpa === true}
+                      onChange={(e) =>
+                        setData((prev) => ({
+                          ...prev,
+                          acknowledgements: { ...prev.acknowledgements, tcpa: e.target.checked }
+                        }))
+                      }
+                    />
+                    I agree to be contacted as described above.
+                  </label>
                 </div>
                 <div className="owner-confirm-panel">
                   <div>
                     <strong>Are you the official owner of the property?</strong>
-                    <p>This helps the Agent send the correct DocuSign paperwork and know if authority needs review.</p>
+                    <p>This tells the brokerage who can sign, and whether someone else has authority to act for the owner.</p>
                   </div>
                   <div className="owner-toggle-group" role="group" aria-label="Official owner confirmation">
                     <button
@@ -3364,7 +3579,8 @@ export default function Home() {
                         }))
                       }
                     />
-                    I acknowledge agency disclosure.
+                    I understand that Benny Hen, Associate Broker, and Quinn &amp; Wilson, Inc. REALTORS® will act as my listing (seller) agent, and that before any listing agreement I will review and sign the Pennsylvania Consumer Notice, which explains the business relationships available to me.{" "}
+                    <a href="/docs/consumer-notice.pdf" target="_blank" rel="noopener noreferrer">Read the PA Consumer Notice</a>.
                   </label>
                   <label className="checkbox-row">
                     <input
@@ -3377,7 +3593,8 @@ export default function Home() {
                         }))
                       }
                     />
-                    I acknowledge fair housing policy.
+                    I understand that federal, Pennsylvania, and local fair housing laws prohibit discrimination in the sale or advertising of housing based on race, color, religion, sex (including sexual orientation and gender identity), disability, familial status, national origin, ancestry, age, or use of a support or guide animal, and I will not ask my agent to act in a discriminatory way.{" "}
+                    <a href="/fair-housing" target="_blank" rel="noopener noreferrer">Fair Housing Statement</a>.
                   </label>
                   <label className="checkbox-row">
                     <input
@@ -3409,7 +3626,7 @@ export default function Home() {
                   className="btn btn-primary"
                   onClick={handleAcknowledgementsContinue}
                 >
-                  Continue to Consumer Notice
+                  Confirm my email
                 </button>
                 <button
                   type="button"
@@ -3447,9 +3664,7 @@ export default function Home() {
               <p className="step-intro">
                 Confirm the working estimate we’ll carry into the Listing Agreement draft.
               </p>
-              <div className="step-explainer">
-                This is not the final launch price. The licensed agent can help finalize the actual Listing Price later, after reviewing strategy, market timing, and any additional seller input.
-              </div>
+              <div className="step-explainer">{PRICE_REASSURANCE}</div>
               <div className="summary-text">
                 {(data.valuation.comps || []).length === 0
                   ? "No comps loaded yet."
@@ -3512,50 +3727,15 @@ export default function Home() {
         );
       case "photos":
         return (
-          <div className="message assistant">
-            <div className="card-bubble">
-              <h3>Upload listing photos</h3>
-              <p className="step-intro">
-                Photos drive clicks — upload now or skip and add them later.
-              </p>
-              <div className="step-explainer">
-                You can move fast and still upgrade the marketing later. Good photos usually make the biggest first impression.
-              </div>
-              <input
-                type="file"
-                multiple
-                onChange={(e) => {
-                  const files = Array.from(e.target.files || []);
-                  setData((prev) => ({ ...prev, photos: files.map((file) => file.name), photosDeferred: false }));
-                  void Promise.all(files.map((file) => uploadListingPhoto(file)));
-                }}
-              />
-              <p className="summary-text">{data.photos.length} files selected</p>
-              <div className="quick-actions">
-                <button type="button" className="btn btn-primary" onClick={handlePhotosContinue}>
-                  Continue
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() =>
-                    pushInfoPrompt(
-                      "Any quick photo tips?",
-                      "Shoot in daylight, tidy surfaces, and capture wide angles of main rooms."
-                    )
-                  }
-                >
-                  Photo tips
-                </button>
-                <button type="button" className="btn btn-ghost" onClick={() => {
-                  setData((prev) => ({ ...prev, photosDeferred: true }));
-                  handlePhotosContinue();
-                }}>
-                  Upload later
-                </button>
-              </div>
-            </div>
-          </div>
+          <PhotoStudio
+            plan={data.photoPlan === "pro" ? "pro" : "own"}
+            items={data.photoItems || []}
+            consent={data.photoConsent === true}
+            photographerFee={DEFAULT_CHARGES.photographer}
+            onChange={(items) => setData((prev) => ({ ...prev, photoItems: items, photos: items.map((item) => item.name), photosDeferred: false }))}
+            onConsent={(value) => setData((prev) => ({ ...prev, photoConsent: value }))}
+            onContinue={handlePhotosContinue}
+          />
         );
       case "description":
         return (
@@ -3642,11 +3822,6 @@ export default function Home() {
                   </label>
                 </div>
               )}
-              {activationMocked && activationCode && (
-                <p className="summary-text">
-                  Temporary code (email not configured): <strong>{activationCode}</strong>
-                </p>
-              )}
               {activationCode && (
                 <div className="quick-actions">
                   <button type="button" className="btn btn-primary" onClick={verifyActivationCode}>
@@ -3698,13 +3873,25 @@ export default function Home() {
         return (
           <div className="message assistant">
             <div className="card-bubble">
-              <h3>Consumer Notice</h3>
-              <p className="step-intro">
-                Before we proceed as a licensed agent, I am obligated to have you read and sign this paper according to Pennsylvania law.
-              </p>
+              <h3>
+                Consumer Notice <StepInfo label="How e-signing works" text={ESIGN_PLAIN_HELP} />
+              </h3>
+              <p className="step-intro">{CONSUMER_NOTICE_LINE}</p>
               <div className="step-explainer">
                 Please read the Consumer Notice on screen and sign below so we can continue. This is not a listing agreement or sales contract.
               </div>
+              <p className="summary-text">
+                <a href={consumerNoticeVideoUrl(process.env.NEXT_PUBLIC_CONSUMER_NOTICE_VIDEO_URL)} target="_blank" rel="noopener noreferrer">Watch a short explainer of the PA Consumer Notice</a>
+              </p>
+              {youtubeEmbedUrl(consumerNoticeVideoUrl(process.env.NEXT_PUBLIC_CONSUMER_NOTICE_VIDEO_URL)) ? (
+                <iframe
+                  className="showing-frame"
+                  title="PA Consumer Notice explainer"
+                  src={youtubeEmbedUrl(consumerNoticeVideoUrl(process.env.NEXT_PUBLIC_CONSUMER_NOTICE_VIDEO_URL)) || undefined}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                />
+              ) : null}
               <div className="consumer-notice-panel">
                 <div className="consumer-notice-reader">
                   <div className="consumer-notice-reader-header">
@@ -3927,19 +4114,19 @@ export default function Home() {
         return (
           <div className="message assistant">
             <div className="card-bubble">
-              <h3>Listing agreement prep</h3>
-              <p className="step-intro">
-                Great! Your CN is received. Now let’s move on to preparing your Listing Agreement.
-              </p>
+              <h3>
+                Listing agreement <StepInfo label="About the listing agreement" text={stepHelp("listing-intro", data.listingChoices)} />
+              </h3>
+              <p className="step-intro">{LISTING_INTRO_LINE}</p>
               <div className="step-explainer">
-                It is an exclusive agreement for a period of 6 months, with a total broker’s fee of 5%.
+                It is an exclusive agreement for a period of 6 months. The proposed total broker’s fee is 5%. Broker fees are not set by law and are negotiable between you and the broker.
               </div>
               <p className="summary-text">
-                We’ll confirm the details, then send it to your Agent for manual review and eSign preparation.
+                You can preview the blank standard agreement on the next screen, answer a few questions, and then sign.
               </p>
               <div className="quick-actions">
                 <button type="button" className="btn btn-primary" onClick={handleListingIntroContinue}>
-                  Awesome, let’s move on
+                  Send me the agreement now
                 </button>
                 <button
                   type="button"
@@ -3994,7 +4181,7 @@ export default function Home() {
                 </label>
               </div>
               <div className="summary-text" style={{ marginTop: 12 }}>
-                Broker’s fee at settlement: 5%
+                Proposed broker’s fee at settlement: 5% (commissions are negotiable)
               </div>
               <div className="option-grid" style={{ marginTop: 8 }}>
                 <button
@@ -4036,7 +4223,7 @@ export default function Home() {
                   onClick={() =>
                     pushInfoPrompt(
                       "How does the broker fee work?",
-                      "The total broker fee for this SellerAI listing path is 5%, payable at settlement."
+                      "The proposed total broker fee for this SellerAI listing path is 5%, payable at settlement. Commissions are not set by law and are negotiable; you can discuss the fee with your agent before signing."
                     )
                   }
                 >
@@ -4154,10 +4341,15 @@ export default function Home() {
                 Your Listing Agreement request was sent to your Agent for review and eSign preparation.
               </p>
               <div className="step-explainer">
-                This can take between 5-60 minutes. We will notify you when ready.
+                Sign here when you are ready. Benny is also notified to send the same agreement through the brokerage e-sign system.
+              </div>
+              <div className="quick-actions">
+                <button type="button" className="btn btn-primary" onClick={signListingAgreement} disabled={loading}>
+                  {loading ? "Signing..." : "Sign the agreement"}
+                </button>
               </div>
               <p className="summary-text">
-                You can leave this page open or come back later. The chat will move forward when the Agent releases this checkpoint.
+                You can leave this page open or come back later. The chat moves on after the signature is saved.
               </p>
               <div className="thinking-row">
                 <span>Waiting for Agent release</span>
@@ -4246,46 +4438,88 @@ export default function Home() {
           </div>
           );
         }
+      case "listing-wizard":
+        return (
+          <AgreementWizard
+            address={data.address}
+            price={data.finalPrice || data.valuation.average || null}
+            onSubmit={handleWizardSubmit}
+          />
+        );
+      case "addon-mls":
+        return (
+          <AddonPrompt
+            title="MLS and listing websites"
+            body="You asked for the MLS and the other listing websites. This step is required before the broker can finish the file."
+            help="The brokerage submits the property. You do not have to visit each website yourself."
+            onContinue={() => finishAddon("addon-mls")}
+          />
+        );
+      case "addon-yard-sign":
+        return (
+          <AddonPrompt
+            title="Yard sign"
+            body="The sign is ordered and shipped to you. When it arrives, place it where buyers can see it from the street."
+            help="You do not install a post for the brokerage. You only place the sign that is shipped to you."
+            onContinue={() => finishAddon("addon-yard-sign")}
+          />
+        );
+      case "addon-lockbox":
+        return (
+          <AddonPrompt
+            title="Lockbox delivery"
+            body={`Someone will bring a lockbox. That visit is its own charge of $${DEFAULT_CHARGES.lockboxInstall}.`}
+            help="Using a lockbox you already own does not add this charge. This step exists because you asked for someone to bring one."
+            onContinue={() => finishAddon("addon-lockbox")}
+          />
+        );
       case "marketing-intro":
         return (
           <div className="message assistant">
             <div className="card-bubble">
-              <h3>Marketing kickoff</h3>
-              <p className="step-intro">
-                Now that we’ve established formal agency, it’s time to start marketing online and offline.
-              </p>
-              <div className="step-explainer">
-                This is where the process stops being paperwork and starts becoming a public listing: photos, description, MLS, and buyer-facing presentation.
-              </div>
-              <p className="summary-text">First, let’s talk about photos.</p>
+              <h3>
+                Photos <StepInfo label="About photos" text={stepHelp("marketing-intro", data.listingChoices)} />
+              </h3>
+              <p className="step-intro">The agreement is signed. Photos come next.</p>
               <div className="quick-actions">
-                <button type="button" className="btn btn-primary" onClick={handleMarketingIntroContinue}>
-                  Let’s go
+                <button type="button" className="btn btn-primary" onClick={() => { setData((prev) => ({ ...prev, photoPlan: "own" })); setStep("photos"); }}>
+                  I’ll take my own photos
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() =>
-                    pushInfoPrompt(
-                      "Why are photos important?",
-                      "Listings with strong photos get more clicks, more showings, and better offers."
-                    )
-                  }
-                >
-                  Importance of photos
+                <button type="button" className="btn btn-ghost" onClick={() => { setData((prev) => ({ ...prev, photoPlan: "pro" })); setStep("photos"); }}>
+                  Send me a professional photographer (${DEFAULT_CHARGES.photographer})
                 </button>
               </div>
             </div>
           </div>
         );
+      case "showing-prep":
+        return (
+          <ShowingPrep
+            videoUrl={process.env.NEXT_PUBLIC_SHOWING_PREP_VIDEO_URL}
+            onContinue={() => {
+              setData((prev) => ({ ...prev, showingPrepSeen: true }));
+              setStep("broker-review");
+            }}
+          />
+        );
+      case "broker-review":
+        return (
+          <BrokerSend
+            consentText={finalConsentText(brokerFeeAmount(Number(data.finalPrice || data.valuation.average || 0), data.listingChoices?.commissionPercent || DEFAULT_CHARGES.commissionPercent))}
+            checked={data.finalConsent === true}
+            busy={loading}
+            onCheck={(value) => setData((prev) => ({ ...prev, finalConsent: value }))}
+            onSubmit={submitToBroker}
+          />
+        );
       case "dashboard":
         return (
           <div className="message assistant">
             <div className="card-bubble">
-              <h3>Listing dashboard</h3>
-              <p className="step-intro">You’re live — here’s what we’ll do next.</p>
+              <h3>With your broker</h3>
+              <p className="step-intro">The package is in broker review. It does not go online until that review is finished.</p>
               <div className="step-explainer">
-                From here, SellerAI becomes the command center for listing tasks, agent follow-up, buyer activity, and next steps.
+                You can follow the remaining tasks from the dashboard while Benny reviews the file.
               </div>
               <p className="summary-text">Next tasks:</p>
               <ul className="summary-text" style={{ paddingLeft: 16 }}>
@@ -4309,7 +4543,8 @@ export default function Home() {
     }
   };
 
-  const workflowProgress = WORKFLOW_PROGRESS[step] || WORKFLOW_PROGRESS.confirm;
+  const workflowProgress = progressForStep(view === "landing" ? "intro" : step, data.listingChoices);
+  const navItems = journeyNav(view === "landing" ? "intro" : step, data.listingChoices);
   const addressSidebarItems = listingHistory
     .filter((item) => item.address.trim().length > 0)
     .slice(0, 10);
@@ -4360,6 +4595,7 @@ export default function Home() {
           <button type="button" className="properties-close" aria-label="Close properties" onClick={() => setPropertiesOpen(false)}><X size={20} /></button>
           <button type="button" className="desktop-sidebar-toggle" title="Collapse sidebar" aria-label="Collapse sidebar" onClick={toggleProperties}><PanelLeft size={18} /></button>
         </div>
+        <JourneySidebar items={navItems} />
         <div className="seller-address-list">
           {hasActiveAddress && !addressSidebarItems.some((item) => item.address === data.address) && (
             <button type="button" className="seller-address-item active" onClick={() => setView("chat")}>
@@ -4400,7 +4636,7 @@ export default function Home() {
       <div className="seller-help-menu" ref={helpMenuRef}>
         <button type="button" className="seller-properties-trigger" title="Saved properties" aria-label="Saved properties" onClick={toggleProperties}><PanelLeft size={20} /></button>
         <button type="button" className="seller-sign-in-link" onClick={() => setAuthPromptOpen(true)}>
-          Sign in / sign up
+          Save progress
         </button>
         <button type="button" className="seller-refresh-trigger" onClick={handleRefreshApp} disabled={refreshing} aria-label={refreshing ? "Refreshing" : "Refresh"} title="Refresh">
           <RefreshCw className={refreshing ? "refresh-spinning" : ""} size={16} strokeWidth={2.4} />
@@ -4425,7 +4661,7 @@ export default function Home() {
             <a href="mailto:ben@housingpa.com">Contact us</a>
             <button type="button" onClick={handleNewListing}>Start a new listing</button>
             <button type="button" onClick={() => { setFeedback(null); setReportOpen(true); }}>Report a problem</button>
-            <a href="https://housingpa.com/valuator.html">AI Valuator</a>
+            <a href="https://seller.housingpa.com/">Home value estimate</a>
             <a href="https://housingpa.com/offers/">Offers</a>
             <a href="https://housingpa.com/privacy-policy" target="_blank" rel="noreferrer">Privacy Policy</a>
             <a href="https://housingpa.com/terms" target="_blank" rel="noreferrer">Terms of Use</a>
@@ -4437,6 +4673,7 @@ export default function Home() {
           {view === "landing" && (
             <section className="hero">
               <div className="seller-wordmark" aria-label="SellerAI">Seller<span>AI</span></div>
+              <AddressArt />
               <h1>What property would you like to sell?</h1>
               <form
                 className="search-form"
@@ -4490,13 +4727,15 @@ export default function Home() {
               <div className="chat-header">
                 <div>
                   <div className="chat-brand">SellerAI</div>
-                  <h2>What Property You&apos;d like to sell?</h2>
+                  <h2>What property would you like to sell?</h2>
                   <div className="summary-text">{data.address || "Listing conversation"}</div>
                 </div>
                 <div className="chat-actions">
                   <div className="chat-stage">{workflowProgress.label}</div>
+                  <StepInfo label={`About ${workflowProgress.label}`} text={stepHelp(step, data.listingChoices)} />
                 </div>
               </div>
+              <ProgressMeter label={workflowProgress.label} percent={workflowProgress.percent} />
               {feedback && <p className="summary-text chat-feedback">{feedback}</p>}
               {noticeRecoveryPdf && <a className="chat-feedback" href={`data:application/pdf;base64,${noticeRecoveryPdf}`} download="Seller-Signed-Consumer-Notice.pdf">Download seller-signed notice (awaiting agent signature)</a>}
 
@@ -4507,7 +4746,7 @@ export default function Home() {
                       <div className="bubble">{message.content}</div>
                     </div>
                   ))}
-                  {renderStepCard()}
+                  {sideQuestion ? <ContinueListing onContinue={() => setSideQuestion(false)} /> : renderStepCard()}
                   {postStepMessages.map((message) => (
                     <div key={message.id} className={`message ${message.role}`}>
                       <div className="bubble">{message.content}</div>
@@ -4548,7 +4787,7 @@ export default function Home() {
       </main>
       <footer className="thin-footer seller-footer">
         <span className="footer-description">
-          An AI-assisted listing workflow for organizing property details, pricing inputs, paperwork, and next steps before a seller review.
+          An AI-assisted listing workflow with Benny Hen, Associate Broker (PA license #AB069631), Quinn &amp; Wilson, Inc. REALTORS®, 1653 The Fairway, Suite 200, Jenkintown, PA 19046.
         </span>
         <span className="footer-links">
           <span className="footer-disclaimer">Info only. Not an appraisal.</span>
@@ -4620,7 +4859,7 @@ export default function Home() {
       <Modal
         isOpen={listingAgreementExplainerOpen}
         onClose={() => setListingAgreementExplainerOpen(false)}
-        title="How the 5% listing agreement works"
+        title="How the SellerAI listing agreement works"
       >
         <p className="summary-text">
           You will take care of a few basic things, such as installing your own lockbox or yard sign if elected, but you will still be represented by our broker. This lets us serve the entire state and save money for our clients.
@@ -4637,12 +4876,11 @@ export default function Home() {
         title="Save your history"
       >
         <p className="summary-text">
-          Don&apos;t lose your property history. Sign in or create an account so your addresses, notes,
-          and listing progress stay saved for next time.
+          Your addresses, notes, and listing progress are saved in this browser for now. Seller accounts that follow you across devices are coming soon. Agents can sign in below.
         </p>
         <div className="quick-actions" style={{ marginTop: 16 }}>
           <a className="btn btn-primary" href="/agent/login">
-            Sign in / sign up
+            Agent sign-in
           </a>
           <button type="button" className="btn btn-ghost" onClick={() => setAuthPromptOpen(false)}>
             Not yet

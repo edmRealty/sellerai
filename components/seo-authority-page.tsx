@@ -12,7 +12,7 @@ export default function SeoAuthorityPage({ page }: { page: SeoPage }) {
           <p className="mt-5 max-w-3xl text-lg leading-8 text-slate-200">{page.description}</p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Link className="rounded-full bg-amber-500 px-5 py-3 text-sm font-bold text-slate-950" href="/">Try SellerAI</Link>
-            <Link className="rounded-full bg-white px-5 py-3 text-sm font-bold text-slate-950" href="https://housingpa.com/contact/">Book strategy session</Link>
+            <Link className="rounded-full bg-white px-5 py-3 text-sm font-bold text-slate-950" href="https://housingpa.com/contact.html">Book strategy session</Link>
             <Link className="rounded-full border border-white/25 px-5 py-3 text-sm font-bold text-white" href="https://housingpa.com/automation-audit/">Request automation review</Link>
           </div>
         </div>

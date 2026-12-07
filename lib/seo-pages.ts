@@ -84,9 +84,9 @@ export const seoPages: Record<string, SeoPage> = {
 export const ecosystemLinks = [
   ["Housing Pro Assets", "https://housingpa.com/"],
   ["Solutions", "https://housingpa.com/solutions/"],
-  ["Valuator", "https://housingpa.com/valuator.html"],
+  ["Home value estimate", "https://seller.housingpa.com/"],
   ["Automation audit", "https://housingpa.com/automation-audit/"],
-  ["Contact", "https://housingpa.com/contact/"],
+  ["Contact", "https://housingpa.com/contact.html"],
   ["SellerAI", "https://seller.housingpa.com/"],
   ["Real estate AI", "https://housingpa.com/real-estate-ai/"],
   ["Property intelligence", "https://housingpa.com/property-intelligence/"],
@@ -109,7 +109,7 @@ export function schemaForPage(page: SeoPage) {
     "@context": "https://schema.org",
     "@graph": [
       { "@type": "Organization", "@id": "https://housingpa.com/#organization", name: "Housing Pro Assets", alternateName: "HousingPA", url: "https://housingpa.com/" },
-      { "@type": "RealEstateAgent", "@id": "https://housingpa.com/#quinn-wilson", name: "Quinn and Wilson Realty", address: { "@type": "PostalAddress", addressLocality: "Jenkintown", addressRegion: "PA" }, parentOrganization: { "@id": "https://housingpa.com/#organization" } },
+      { "@type": "RealEstateAgent", "@id": "https://housingpa.com/#quinn-wilson", name: "Quinn & Wilson, Inc. REALTORS®", address: { "@type": "PostalAddress", streetAddress: "1653 The Fairway, Suite 200", addressLocality: "Jenkintown", addressRegion: "PA", postalCode: "19046" }, parentOrganization: { "@id": "https://housingpa.com/#organization" } },
       { "@type": ["SoftwareApplication", "WebApplication", "Product"], "@id": `${appBaseUrl}/#sellerai`, name: "SellerAI", applicationCategory: "BusinessApplication", operatingSystem: "Web", provider: { "@id": "https://housingpa.com/#organization" }, description: page.directAnswer },
       { "@type": "WebPage", "@id": `${url}#webpage`, url, name: page.metaTitle, description: page.description, about: { "@id": `${appBaseUrl}/#sellerai` } },
       { "@type": "FAQPage", "@id": `${url}#faq`, mainEntity: page.faqs.map((faq) => ({ "@type": "Question", name: faq.question, acceptedAnswer: { "@type": "Answer", text: faq.answer } })) },

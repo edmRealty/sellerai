@@ -43,7 +43,7 @@ export async function sendNoticeToAgent(notice: Notice, config: Config = process
       toAddress: recipient,
       subject: `Agent signature required: Consumer Notice - ${notice.address.replace(/[\r\n]/g, ' ')}`,
       mailFormat: 'plaintext',
-      content: `The seller has signed the attached Consumer Notice.\n\nSeller: ${notice.name}\nSeller email: ${notice.email}\nProperty: ${notice.address}\n\nPlease review and countersign manually, then return the completed copy to the seller at the email above. No copy has been emailed to the seller by SellerAI.\n\nQuinn and Wilson Realty\nJenkintown, PA`,
+      content: `The seller has signed the attached Consumer Notice.\n\nSeller: ${notice.name}\nSeller email: ${notice.email}\nProperty: ${notice.address}\n\nPlease review and countersign manually, then return the completed copy to the seller at the email above. No copy has been emailed to the seller by SellerAI.\n\nQuinn & Wilson, Inc. REALTORS®\nJenkintown, PA`,
       attachments: [{ storeName: attachment.storeName, attachmentPath: attachment.attachmentPath, attachmentName: attachment.attachmentName }]
     })
   });

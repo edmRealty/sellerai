@@ -15,7 +15,7 @@ export function DisclosureWorkflow({ onComplete }: DisclosureWorkflowProps) {
         if (step === 'waiting') {
             interval = setInterval(() => {
                 // In a real app, this would poll an endpoint like /api/check-signature
-                console.log("Polling for DocuSign status...");
+                console.log("Checking e-sign status...");
             }, 3000);
         }
         return () => clearInterval(interval);
@@ -51,7 +51,7 @@ export function DisclosureWorkflow({ onComplete }: DisclosureWorkflowProps) {
                     >
                         <span>🖊️</span> Start eSign Now
                     </button>
-                    <p className="text-xs text-slate-400">Powered by DocuSign</p>
+                    <p className="text-xs text-slate-400">Prepared for zipForms</p>
                 </div>
             </div>
         );
@@ -82,7 +82,7 @@ export function DisclosureWorkflow({ onComplete }: DisclosureWorkflowProps) {
 
                 <div className="p-4 bg-white rounded-lg border border-blue-100 max-w-sm mx-auto mb-6 shadow-sm">
                     <div className="flex items-center gap-3">
-                        <div className="text-yellow-600 font-bold">DocuSign</div>
+                        <div className="text-yellow-600 font-bold">zipForms</div>
                         <div className="text-sm text-slate-500">Please Sign: Property Disclosure...</div>
                     </div>
                 </div>
