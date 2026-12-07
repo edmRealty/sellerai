@@ -28,7 +28,11 @@ type ListingRecord = {
   };
   paperwork?: {
     consumerNoticeStatus?: "not_sent" | "requested" | "sent" | "signed";
+    consumerNoticePackageId?: string;
+    consumerNoticeArchiveRef?: string;
     listingAgreementStatus?: "not_sent" | "sent" | "signed";
+    listingAgreementPackageId?: string;
+    listingAgreementArchiveRef?: string;
     officialOwner?: boolean | null;
     ownerRole?: string;
     leadPaintApplies?: boolean | null;
@@ -209,6 +213,16 @@ export default function AgentApprovalsPage() {
   const [events, setEvents] = useState<ListingEvent[]>([]);
   const [serverDocuments, setServerDocuments] = useState<ServerDocument[]>([]);
   const [readiness, setReadiness] = useState<ReadinessPayload | null>(null);
+  const [staffNote, setStaffNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/esign/mode")
+      .then((response) => response.json())
+      .then((payload) => {
+        if (payload?.testMode && payload?.note) setStaffNote(payload.note);
+      })
+      .catch(() => null);
+  }, []);
 
   // Server-backed portal: list every assigned listing from Supabase.
   // Falls back to the browser-local prototype when Supabase is not
@@ -422,11 +436,36 @@ export default function AgentApprovalsPage() {
           );
           await loadFromServer();
         } else {
-          setNote(`Approval failed: ${payload?.error ?? res.status}`);
+          setNote(payload?.error === "archived_evidence_required"
+            ? "Archived evidence is required before this can be marked signed."
+            : `Approval failed: ${payload?.error ?? res.status}`);
         }
       } catch {
         setNote("Approval failed: network error.");
       }
+      return;
+    }
+
+    const packageId = doc.action === "approve-cn"
+      ? selected?.data.paperwork?.consumerNoticePackageId
+      : selected?.data.paperwork?.listingAgreementPackageId;
+    if (!packageId) {
+      setNote("Archived evidence is required before this can be marked signed.");
+      return;
+    }
+    try {
+      const response = await fetch("/api/esign/staff-sign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ packageId })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload?.success) {
+        setNote(payload?.error || "Archived evidence is required before this can be marked signed.");
+        return;
+      }
+    } catch {
+      setNote("Approval failed: network error.");
       return;
     }
 
@@ -436,7 +475,8 @@ export default function AgentApprovalsPage() {
           ...listing,
           paperwork: {
             ...listing.paperwork,
-            consumerNoticeStatus: "signed"
+            consumerNoticeStatus: "signed",
+            consumerNoticeArchiveRef: selected?.data.paperwork?.consumerNoticeArchiveRef || "archived"
           }
         }),
         "Consumer Notice confirmed. The seller app can now continue."
@@ -449,7 +489,8 @@ export default function AgentApprovalsPage() {
           ...listing,
           paperwork: {
             ...listing.paperwork,
-            listingAgreementStatus: "signed"
+            listingAgreementStatus: "signed",
+            listingAgreementArchiveRef: selected?.data.paperwork?.listingAgreementArchiveRef || "archived"
           }
         }),
         "Listing Agreement marked signed for this address."
@@ -518,6 +559,7 @@ export default function AgentApprovalsPage() {
             <p style={{ margin: 0, color: "#b45309", fontSize: 12, fontWeight: 800, letterSpacing: "0.18em", textTransform: "uppercase" }}>SellerAI</p>
             <h1 style={{ margin: "6px 0 0", fontSize: 34, letterSpacing: "-0.04em" }}>Agent document dashboard</h1>
             <p style={{ margin: "6px 0 0", color: "#64748b" }}>Each address becomes a listing file. Review eSign checkpoints and future document requirements by property.</p>
+            {staffNote ? <p style={{ margin: "8px 0 0", color: "#9a3412", fontWeight: 800 }}>{staffNote}</p> : null}
             <p style={{ margin: "6px 0 0", fontSize: 12, fontWeight: 700, color: serverMode ? "#166534" : "#b45309" }}>
               {serverMode ? "Server mode: live listings with audit logging" : "Local prototype mode: browser data only"}
             </p>

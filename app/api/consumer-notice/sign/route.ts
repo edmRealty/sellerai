@@ -4,6 +4,8 @@ import path from "path";
 import fs from "fs/promises";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { verifyConsumerNoticeToken } from "@/lib/esign";
+import { canCompleteSignature } from "@/lib/consumer-notice-archive";
+import { claimSignatureOnce } from "@/lib/signing-replay";
 import { findAuthUserByEmail } from "@/lib/admin-users";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getClientId, guardRateLimit, RateLimitError, rateLimitResponse } from "@/lib/api-safety";
@@ -247,8 +249,19 @@ export async function POST(req: Request) {
       fileName: signedFileName,
       pdfBytes: signedPdf
     });
-    if (listingId && !persistence.archived) {
-      console.warn("Consumer Notice signed but NOT archived for listing", listingId);
+    if (!canCompleteSignature(listingId, persistence.archived)) {
+      console.warn("Consumer Notice archive could not be confirmed.");
+      return NextResponse.json(
+        { success: false, signed: false, archived: false, emailDelivered: false,
+          error: "Your signed document could not be saved. Signing is not complete. Please contact your agent." },
+        { status: 503, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    if (!claimSignatureOnce(token)) {
+      return NextResponse.json(
+        { success: false, signed: false, replayed: true, error: "This signing link was already used." },
+        { status: 409, headers: { "Cache-Control": "no-store" } }
+      );
     }
 
     let emailDelivered = true;

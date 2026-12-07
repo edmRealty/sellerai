@@ -2,7 +2,13 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "About",
-  description: "Learn about SellerAI, HousingPA's broker-led seller workflow.",
+  description: "Learn about SellerAI, the broker-led listing workflow with Benny Hen and Quinn & Wilson, Inc. REALTORS®.",
+  alternates: { canonical: "/about" },
+  openGraph: {
+    title: "About | SellerAI",
+    description: "Learn about SellerAI, the broker-led listing workflow with Benny Hen and Quinn & Wilson, Inc. REALTORS®.",
+    url: "https://seller.housingpa.com/about"
+  }
 };
 
 export default function AboutPage() {

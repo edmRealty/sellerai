@@ -3519,3 +3519,178 @@ body:has(.seller-app) {
   background: #f8fafc;
 }
 
+
+.seller-step-list {
+  list-style: none;
+  margin: 4px 0 14px;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.seller-step {
+  padding: 8px 10px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.seller-step.is-current {
+  background: rgba(15, 118, 110, 0.12);
+}
+
+.seller-step.is-upcoming {
+  filter: blur(6px);
+  opacity: 0.72;
+  user-select: none;
+  pointer-events: none;
+}
+
+.step-info {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.step-info-button {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.step-info-panel {
+  position: absolute;
+  z-index: 20;
+  top: 28px;
+  right: 0;
+  width: min(280px, 70vw);
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12);
+}
+
+.address-art {
+  display: flex;
+  justify-content: center;
+  gap: 18px;
+  margin: 8px 0 18px;
+  color: #0f766e;
+}
+
+.address-sketch {
+  width: 92px;
+  height: 70px;
+}
+
+.property-preview-placeholder svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 16px;
+}
+
+.agreement-preview {
+  margin: 12px 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.agreement-preview.is-zoomed .agreement-sheet {
+  transform: scale(1.35);
+  transform-origin: top left;
+}
+
+.agreement-preview-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  background: #f8fafc;
+}
+
+.agreement-sheet {
+  padding: 16px;
+  min-height: 180px;
+  transition: transform 0.2s ease;
+  font-family: "Times New Roman", serif;
+  color: #0f172a;
+}
+
+.agreement-sheet p {
+  margin: 0 0 8px;
+  border-bottom: 1px solid #e2e8f0;
+  padding-bottom: 6px;
+}
+
+.wizard-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.photo-card {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+  cursor: grab;
+}
+
+.photo-card img {
+  width: 100%;
+  height: 120px;
+  object-fit: cover;
+  border-radius: 12px;
+}
+
+.showing-frame {
+  width: 100%;
+  min-height: 220px;
+  border: 0;
+  border-radius: 16px;
+  margin: 12px 0;
+  background: #0f172a;
+}
+
+.showing-placeholder {
+  margin: 12px 0;
+  padding: 22px;
+  border-radius: 16px;
+  border: 1px dashed var(--border);
+  background: var(--panel-alt);
+}
+
+.tcpa-consent {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 4px 0 0;
+  opacity: 0.85;
+}
+
+.seller-info-grid .checkbox-row {
+  grid-column: 1 / -1;
+}

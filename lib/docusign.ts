@@ -1,13 +1,13 @@
-// import * as docusignLib from 'docusign-esign';
-// // @ts-ignore
-// const docusign: any = docusignLib;
-
-export class DocuSignService {
-    /*
-    private static apiClient: any;
-    ...
-    */
-    public static async createEnvelope(envelopeDefinition: any): Promise<any> {
-        throw new Error("DocuSign Service disabled");
-    }
-}
+/**
+ * DocuSign is not the e-sign provider for this product.
+ * zipForms (Lone Wolf) has no public API, so packages go through the
+ * provider-agnostic adapter. Manual and test mode are the defaults.
+ */
+export {
+  createEsignPackage,
+  getEsignPackage,
+  practiceSignPackage,
+  applyEsignWebhook,
+  isEsignTestMode,
+  esignLiveNotifyEnabled
+} from "./esign-adapter";

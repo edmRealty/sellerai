@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getAuthContext, isStaff } from '@/lib/auth';
 import { recordListingEvent } from '@/lib/listing-events';
+import { hasArchivedDocument } from '@/lib/consumer-notice-archive';
 import { getClientId, guardRateLimit, RateLimitError, rateLimitResponse } from '@/lib/api-safety';
 
 export const runtime = 'nodejs';
@@ -58,6 +59,20 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     const data = (listing.data ?? {}) as any;
     const paperwork = { ...(data.paperwork ?? {}) };
     const update: Record<string, unknown> = {};
+    const documentKind = action === 'approve-cn' ? 'consumer_notice' : 'listing_agreement';
+    const { data: documents, error: documentsError } = await supabase
+        .from('listing_documents')
+        .select('kind, status, storage_path')
+        .eq('listing_id', listingId);
+    if (documentsError) {
+        return NextResponse.json({ ok: false, error: documentsError.message }, { status: 500 });
+    }
+    if (!hasArchivedDocument(documents, documentKind)) {
+        return NextResponse.json(
+            { ok: false, error: 'archived_evidence_required' },
+            { status: 409 }
+        );
+    }
 
     if (action === 'approve-cn') {
         paperwork.consumerNoticeStatus = 'signed';
